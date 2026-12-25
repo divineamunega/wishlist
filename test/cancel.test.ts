@@ -87,6 +87,15 @@ describe("the cancel page (a GET)", () => {
     expect(html).not.toMatch(/fetch\(|XMLHttpRequest|preventDefault|sendBeacon/);
   });
 
+  it("includes the few lines of script that turn the button off while sending, so a double tap sends one press, and on again for the Back button", async () => {
+    const { cancelPath } = await withClaim();
+    const html = await page(cancelPath);
+    expect(html).toContain("<script");
+    expect(html).toContain("disabled = true");
+    expect(html).toContain("pageshow");
+    expect(html).toContain("disabled = false");
+  });
+
   it("has a way back to the list, and a title and head that name neither the gift nor the owner", async () => {
     const { sharePath, cancelPath } = await withClaim();
     const html = await page(cancelPath);
