@@ -39,6 +39,12 @@ One break at a time, `npm test`, and the number of different tests that went red
 - The cancel code is not kept in the browser yet (ticket 14), so the only way back is the saved link.
 - Cross-site requests with a JSON content type are not refused by Astro, which assumes a browser would ask first (a "preflight") and be refused. Cancelling still needs the secret code, so nobody can aim it at a victim.
 
+### A test that failed only sometimes
+
+- **Error.** After all of this was finished and live, the full run failed once and then passed three times. The test sends a cancel and a claim for the same gift at almost the same moment. It is tempting to call a test like that unreliable and delete it. It was right: the claim was refused because the gift was taken, and by the time the app looked for the reason, the cancel had gone through and the gift was free. The friend saw "Something went wrong" about a gift they could have had. Fix: when that happens, the app tries the claim once more.
+- **Step.** Added a stronger test (twenty of these meetings at once). The old test also insisted that both friends win in turn, which really was up to timing, so that part was removed.
+- **Lesson.** A test that fails now and then is telling you something. Find out what before you touch it.
+
 ## Ticket 5: a friend claims a gift
 
 - **Step.** The brief to the AI (paraphrased): build GitHub issue 5 from the two specs. On the share page every gift says "available" or "claimed" in words. An available one has one tap to claim it, then a confirmation page that names the gift, then the claim. No name. A friend can claim several. It must work with JavaScript off. The owner only learns how many are claimed. Tests first, as web requests. Not in this ticket: cancelling, the browser cookie, closing after the event.

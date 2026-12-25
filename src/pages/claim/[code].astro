@@ -85,7 +85,7 @@ const cancelLink = new URL(`/claim/${cancelCode}`, Astro.url).href;
   ) : (
     <Page title="Claim not found">
       <h1>{MESSAGES.claimGone}</h1>
-      <p>Nothing is wrong. A claim link stops working once its claim is gone, so if you pressed the button twice, only the first press did anything.</p>
+      <p>If you just cancelled, that worked, even if you pressed the button twice. If you didn't, check that you copied the whole link.</p>
     </Page>
   )
 }

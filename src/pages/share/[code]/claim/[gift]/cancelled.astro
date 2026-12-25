@@ -10,7 +10,7 @@ import { privateHeaders } from "../../../../../privateHeaders";
 // Its address says which gift and which list, and nothing else: no cancel code. So nothing on this page
 // can claim or cancel anything, whoever opens it. That also means anybody could open it for any gift,
 // so it cannot promise "your claim was cancelled". Instead it says what is true about the gift right now:
-// available again, or claimed. The word "cancelled" is not used as a fact anywhere here.
+// available, or claimed. The word "cancelled" is not used as a fact anywhere here.
 //
 // It is never kept by browsers or caches, because its answer changes the moment someone claims the gift.
 for (const [name, value] of Object.entries(privateHeaders)) Astro.response.headers.set(name, value);
@@ -47,7 +47,7 @@ const shareLink = `/share/${list?.shareCode}`;
     </Page>
   ) : (
     <Page title="Gift available">
-      <h1>{gift.name} is available again.</h1>
+      <h1>{gift.name} is available.</h1>
       <p>Nobody has claimed it now, so anyone with the list can claim it. If you just pressed Cancel, that worked.</p>
       <p><a href={shareLink}>Back to the list</a></p>
     </Page>

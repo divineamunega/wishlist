@@ -42,7 +42,15 @@ export type ClaimResult = "claimed" | "taken" | "gone" | "tryAgain";
 // to the list with this share code, so a gift number from another list claims nothing.
 //
 // Only when nothing was saved does the code look again, and only to find out which message to show.
+//
+// If the gift was claimed when we tried and free when we looked, someone cancelled in between. The
+// gift is there for the taking, so it tries once more.
 export async function claimGift(db: D1Database, shareCode: string, giftId: number, code: string): Promise<ClaimResult> {
+  const result = await tryToClaim(db, shareCode, giftId, code);
+  return result === "tryAgain" ? tryToClaim(db, shareCode, giftId, code) : result;
+}
+
+async function tryToClaim(db: D1Database, shareCode: string, giftId: number, code: string): Promise<ClaimResult> {
   const result = await db
     .prepare(
       `INSERT INTO claims (gift_id, cancel_code)
