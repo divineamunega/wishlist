@@ -181,7 +181,7 @@ describe("editing a gift", () => {
     const list = await ownerList(["Blender"]);
     const response = await post(list.gifts[0].edit, { name: "Mixer", price: "30,000", shop_link: "https://shop.example/mixer", note: "Any colour" });
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe(list.privatePath);
+    expect(response.headers.get("location")).toBe(`${list.privatePath}?done=edited`);
     expectPrivateHeaders(response);
     for (const path of [list.privatePath, list.sharePath]) {
       const html = await page(path);
@@ -423,7 +423,7 @@ describe("removing a gift", () => {
     const list = await ownerList(["Blender", "Kettle", "Toaster"]);
     const response = await post(list.gifts[1].remove, {});
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe(list.privatePath);
+    expect(response.headers.get("location")).toBe(`${list.privatePath}?done=removed`);
     expectPrivateHeaders(response);
     for (const path of [list.privatePath, list.sharePath]) {
       const html = await page(path);
@@ -600,7 +600,8 @@ describe("a gift that is gone, or never was (races and wrong addresses)", () => 
   it("cannot be done with the share code, or a code that is not a list's, and says the list no longer exists", async () => {
     const list = await ownerList(["Blender"]);
     const id = list.gifts[0].id;
-    for (const code of [list.shareCode, "x".repeat(22), "nope"]) {
+    const { code: cancelCode } = await claimGift(list.claimPaths[0]);
+    for (const code of [list.shareCode, cancelCode, "x".repeat(22), "nope"]) {
       for (const suffix of [`/gift/${id}`, `/gift/${id}/remove`, "/details"]) {
         const path = `/manage/${code}${suffix}`;
         const response = await get(path);
@@ -657,7 +658,7 @@ describe("changing the first name, event and date", () => {
     const list = await ownerList(["Blender"]);
     const response = await post(detailsPath(list), { first_name: "Adaeze", event: "wedding", event_date: "2032-02-29" });
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe(list.privatePath);
+    expect(response.headers.get("location")).toBe(`${list.privatePath}?done=details`);
     expectPrivateHeaders(response);
     const manage = await page(list.privatePath);
     expect(manage).toContain("Adaeze's wedding wishlist");
@@ -1019,5 +1020,93 @@ describe("the private headers are on every answer the new pages give", () => {
       ["manage page, wrong method", await sendAs(list.privatePath, { method: "PUT" })],
     ];
     for (const [label, answer] of answers) expectPrivateHeaders(answer, label);
+  });
+});
+
+describe("the owner is told what just happened", () => {
+  const statusText = async (html: string) => {
+    let text = "";
+    await new HTMLRewriter().on('[role="status"]', { text: (chunk) => void (text += chunk.text) }).transform(new Response(html)).text();
+    return text;
+  };
+
+  it("says so on the page each form leads to", async () => {
+    const list = await ownerList(["Blender", "Kettle"]);
+    const after = async (path: string, fields: Record<string, string>) => statusText(await page((await post(path, fields)).headers.get("location")!));
+    expect(await after(list.gifts[0].edit, { name: "Mixer" })).toBe("Your changes to the gift are saved.");
+    expect(await after(list.gifts[0].remove, {})).toBe("The gift is off your list.");
+    expect(await after(detailsPath(list), { first_name: "Ada", event: "party", event_date: "2031-07-01" })).toBe("Your changes are saved.");
+  });
+
+  it("says nothing on a plain visit, for a word it does not know, or for text put in the address", async () => {
+    const { privatePath } = await ownerList(["Blender"]);
+    for (const query of ["", "?done=", "?done=nope", "?done=constructor", "?done=%3Cb%3Ehello%3C/b%3E"]) {
+      const html = await page(privatePath + query);
+      expect(await statusText(html), query).toBe("");
+      expect(html, query).not.toContain("hello");
+    }
+  });
+
+  it("keeps the message out of the private link the owner copies", async () => {
+    const { privatePath } = await ownerList(["Blender"]);
+    expect(await attributeOf(await page(`${privatePath}?done=edited`), "#private-link", "value")).toMatch(new RegExp(`${privatePath}$`));
+  });
+});
+
+describe("what the review of ticket 7 asked for", () => {
+  it("explains on the details page that a date that has passed can stay, before and after a refusal", async () => {
+    const list = await ownerList(["Blender"], { event_date: "2031-06-01" });
+    const note = "The date you saved, 1 June 2031, has passed. You can leave it as it is, or choose today or a later date.";
+    expect(visibleText(await page(detailsPath(list)))).not.toContain("has passed");
+    setClock("2031-06-10T12:00:00Z");
+    expect(visibleText(await page(detailsPath(list)))).toContain(note);
+    const refused = await post(detailsPath(list), { first_name: "Ada", event: "birthday", event_date: "2031-06-02" });
+    expect(refused.status).toBe(400);
+    expect(visibleText(await refused.text())).toContain(note);
+  });
+
+  it("shows what is wrong when a refused edit is of a gift that has gone", async () => {
+    const list = await ownerList(["Blender"]);
+    await post(list.gifts[0].remove, {});
+    const response = await post(list.gifts[0].edit, { name: "Mixer", price: "12.50" });
+    expect(response.status).toBe(404);
+    const html = await response.text();
+    expect(html).toContain('role="alert"');
+    expect(Object.keys(errorLines(html))).toEqual(["price"]);
+    expect(await formFields(html)).toMatchObject({ name: "Mixer", price: "12.50" });
+  });
+
+  it("has a script on the Remove page that finds the form and button that are really there", async () => {
+    const list = await ownerList(["Blender"]);
+    const html = await page(list.gifts[0].remove);
+    // Text checks only: nothing here runs the script.
+    expect(html).toContain('form = document.getElementById("remove-form")');
+    expect(html).toContain('button = document.getElementById("remove-button")');
+    expect(html).toMatch(/<form[^>]*id="remove-form"/);
+    expect(html).toMatch(/<button[^>]*id="remove-button"/);
+  });
+
+  it("shows a gift named with HTML as plain text on the edit and remove pages", async () => {
+    const name = '<img src=x onerror="alert(1)">';
+    const list = await ownerList(["Blender"]);
+    await post(list.gifts[0].edit, { name, note: "</textarea><b id=bold>&amp;" });
+    for (const path of [list.gifts[0].edit, list.gifts[0].remove]) {
+      const html = await page(path);
+      expect(await countElements(html, ["img", "#bold"]), path).toBe(0);
+      expect(html, path).toContain("&lt;img");
+    }
+    expect(await formFields(await page(list.gifts[0].edit))).toMatchObject({ name, note: "</textarea><b id=bold>&amp;" });
+  });
+
+  it("puts the private headers on an address under a private link that is not a page", async () => {
+    const list = await ownerList(["Blender"]);
+    for (const path of [`${list.privatePath}/gift`, `${list.privatePath}/nope`, "/nope"]) {
+      const response = await get(path);
+      expect(response.status, path).toBe(404);
+      expectPrivateHeaders(response, path);
+      const html = await response.text();
+      expect(visibleText(html), path).toContain("There is no page at this address.");
+      expect(html, path).not.toContain(list.privatePath);
+    }
   });
 });

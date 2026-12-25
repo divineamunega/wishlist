@@ -25,7 +25,7 @@ const gift = Astro.request.method !== "POST" && list && giftId !== null ? await 
 // The press of the button. Nothing in the form is read: the address says which gift.
 if (Astro.request.method === "POST" && list && giftId !== null && (await removeGift(env.DB, list.privateCode, giftId))) {
   // 303 sends the browser to the manage page with a plain GET, so reloading it never sends the button press again.
-  return new Response(null, { status: 303, headers: { Location: `/manage/${list.privateCode}`, ...privateHeaders } });
+  return new Response(null, { status: 303, headers: { Location: `/manage/${list.privateCode}?done=removed`, ...privateHeaders } });
 }
 
 // A POST that got this far removed nothing: a second press, or the gift was removed in another tab.

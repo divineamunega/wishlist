@@ -242,6 +242,7 @@ export async function ownerGifts(privatePath: string) {
 // What the boxes of the (only) form on a page hold: what a browser would send if the button were pressed.
 export async function formFields(html: string) {
   const fields: Record<string, string> = {};
+  const areas: string[] = [];
   let area: string | null = null;
   const rewriter = new HTMLRewriter()
     .on("input[name]", { element: (input) => void (fields[input.getAttribute("name")!] = readAttribute(input.getAttribute("value")) ?? "") })
@@ -249,11 +250,13 @@ export async function formFields(html: string) {
       element: (textarea) => {
         area = textarea.getAttribute("name");
         fields[area!] = "";
+        areas.push(area!);
       },
       text: (chunk) => void (fields[area!] += chunk.text),
     });
   await rewriter.transform(new Response(html)).text();
-  for (const name of Object.keys(fields)) fields[name] = readAttribute(fields[name])!;
+  // The boxes above are decoded as they are read; a textarea arrives in pieces, so it is decoded once at the end.
+  for (const name of areas) fields[name] = readAttribute(fields[name])!;
   return fields;
 }
 

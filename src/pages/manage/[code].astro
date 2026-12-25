@@ -48,6 +48,15 @@ const gifts = list ? await giftsForOwner(env.DB, list.privateCode) : [];
 const claimed = list ? await claimedCount(env.DB, list.privateCode) : 0;
 const hasFieldErrors = Object.keys(errors).some((field) => field !== "full");
 
+// What the owner just did, said once at the top of the page. The address only carries one of these fixed words,
+// chosen by what the owner did and never by claims (rule 2). Any other word shows nothing.
+const DONE = new Map([
+  ["edited", "Your changes to the gift are saved."],
+  ["removed", "The gift is off your list."],
+  ["details", "Your changes are saved."],
+]);
+const done = Astro.request.method === "POST" ? undefined : DONE.get(Astro.url.searchParams.get("done") ?? "");
+
 const privatePath = `/manage/${list?.privateCode}`;
 const privateLink = new URL(privatePath, Astro.url).href;
 const shareLink = new URL(`/share/${list?.shareCode}`, Astro.url).href;
@@ -57,6 +66,7 @@ const shareLink = new URL(`/share/${list?.shareCode}`, Astro.url).href;
   list ? (
     <Page title={`Manage ${list.firstName}'s ${list.event} wishlist`}>
       <h1>{list.firstName}'s {list.event} wishlist</h1>
+      {done && <p role="status">{done}</p>}
       <p>{formatDate(list.eventDate)}</p>
       <p><a href={`${privatePath}/details`}>Change your name, event or date</a></p>
 

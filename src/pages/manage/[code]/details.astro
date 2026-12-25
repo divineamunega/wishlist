@@ -4,7 +4,7 @@ import { todayInNigeria } from "../../../clock";
 import Page from "../../../layouts/Page.astro";
 import ListForm from "../../../components/ListForm.astro";
 import ListGone from "../../../components/ListGone.astro";
-import { checkValues, findByPrivateCode, readValues, updateList } from "../../../lists";
+import { checkValues, findByPrivateCode, formatDate, readValues, updateList } from "../../../lists";
 import type { Errors, Values } from "../../../lists";
 import { privateHeaders, refuseOtherMethods } from "../../../privateHeaders";
 
@@ -15,6 +15,9 @@ for (const [name, value] of Object.entries(privateHeaders)) Astro.response.heade
 const refused = refuseOtherMethods(Astro.request);
 if (refused) return refused;
 
+// One "today" for the whole request, so the check and the date box agree even at midnight.
+const today = todayInNigeria();
+
 let list = await findByPrivateCode(env.DB, Astro.params.code ?? "");
 let values: Values | null = list ? { first_name: list.firstName, event: list.event, event_date: list.eventDate } : null;
 let errors: Errors = {};
@@ -23,13 +26,13 @@ if (list && Astro.request.method === "POST") {
   const form = await Astro.request.formData().catch(() => null);
   values = readValues(form);
   // The date the list has now comes from the database, never from the form. The form cannot say "this date is unchanged".
-  errors = checkValues(values, todayInNigeria(), list.eventDate);
+  errors = checkValues(values, today, list.eventDate);
 
   if (Object.keys(errors).length === 0) {
     // The list can be gone by now (a later change lets the owner delete it in another tab): then nothing is saved.
     if (await updateList(env.DB, list.privateCode, values)) {
       // 303 sends the browser to the manage page with a plain GET, so reloading it never sends the form twice.
-      return new Response(null, { status: 303, headers: { Location: `/manage/${list.privateCode}`, ...privateHeaders } });
+      return new Response(null, { status: 303, headers: { Location: `/manage/${list.privateCode}?done=details`, ...privateHeaders } });
     }
     list = null;
   } else {
@@ -41,8 +44,8 @@ if (!list) Astro.response.status = 404;
 const privatePath = `/manage/${list?.privateCode}`;
 // A date that has passed can stay, so a browser must not refuse the form for it. A list that has not passed
 // asks for today or later, like the create form does.
-const today = todayInNigeria();
-const min = list && list.eventDate >= today ? today : undefined;
+const hasPassed = list !== null && list.eventDate < today;
+const min = hasPassed ? undefined : today;
 ---
 
 {
@@ -50,6 +53,7 @@ const min = list && list.eventDate >= today ? today : undefined;
     <Page title="Change your name, event or date">
       <h1>Change your name, event or date</h1>
       <p>Your share link and your private link stay the same.</p>
+      {hasPassed && <p>The date you saved, {formatDate(list.eventDate)}, has passed. You can leave it as it is, or choose today or a later date.</p>}
       {Object.keys(errors).length > 0 && <p role="alert">Some details need fixing. Nothing has been changed.</p>}
       <ListForm action={`${privatePath}/details`} values={values} errors={errors} submitLabel="Save changes" min={min} />
       <p><a href={privatePath}>Back to your list</a></p>

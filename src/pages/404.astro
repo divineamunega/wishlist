@@ -1,0 +1,14 @@
+---
+import Page from "../layouts/Page.astro";
+import { privateHeaders } from "../privateHeaders";
+
+// Shown for an address the app does not have. It may be a private link with a piece missing or added,
+// so it gets the same protection as the manage page.
+for (const [name, value] of Object.entries(privateHeaders)) Astro.response.headers.set(name, value);
+---
+
+<Page title="Page not found">
+  <h1>There is no page at this address.</h1>
+  <p>If you followed a link, check that you copied all of it.</p>
+  <p><a href="/">Make a new list</a></p>
+</Page>

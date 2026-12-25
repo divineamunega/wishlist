@@ -39,7 +39,7 @@ if (Astro.request.method === "POST" && list) {
     // as well, and it is not given a gift that was looked at a moment ago, which may have been removed since.
     if (giftId !== null && (await updateGift(env.DB, list.privateCode, giftId, values))) {
       // 303 sends the browser to the manage page with a plain GET, so reloading it never sends the form twice.
-      return new Response(null, { status: 303, headers: { Location: `/manage/${list.privateCode}`, ...privateHeaders } });
+      return new Response(null, { status: 303, headers: { Location: `/manage/${list.privateCode}?done=edited`, ...privateHeaders } });
     }
     lostWhileEditing = true;
   } else {
@@ -66,7 +66,8 @@ const privatePath = `/manage/${list?.privateCode}`;
         lostWhileEditing && (
           <>
             <p>Nothing was saved. The gift may have been removed in another tab or window. What you typed is below: you can add it as a new gift.</p>
-            <GiftForm action={privatePath} values={values} errors={{}} submitLabel="Add this as a new gift" />
+            {Object.keys(errors).length > 0 && <p role="alert">Some details need fixing before you can add it.</p>}
+            <GiftForm action={privatePath} values={values} errors={errors} submitLabel="Add this as a new gift" />
           </>
         )
       }

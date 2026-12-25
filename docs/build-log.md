@@ -21,7 +21,7 @@ Entries are in the order they happened. Tags: **Step**, **Error**, **Confusing**
 - **Decision: when the gift has gone (a race).** A gift removed in another tab, a number that was never on this list, and another list's gift all get the same answer: 404, "This gift is no longer on the list." (the spec's words from rule 1), with a link back. A second press of the Remove button gets the same page with one more calm line: "If you just removed it, that worked, even if you pressed the button twice." If the owner presses Save on a gift that has just gone, nothing is saved, and the page keeps what was typed in a form that adds it as a new gift, through the normal add path. A list that has gone gets "This list no longer exists." The tests make the list vanish between opening the page and pressing the button by deleting it from the database.
 - **Step.** The Remove page turns its button off while the form is sent, with the same few lines as the claim and cancel pages. Without JavaScript a double press gets the 404 above.
 - **Step.** Every new page sends the privacy headers first, then answers. Only GET, HEAD and POST are allowed on the owner's pages; anything else is a 405 with `Allow`, before anything is read. The manage page itself used to answer a PUT as if it were a view; it now has the same 405.
-- **Decision: no "saved" message.** After a save or a removal the owner is sent back to the manage page, where the change shows. The spec says confirmations appear inside the screens, so a message there is a later improvement. Adding one would put something in the redirect (a query or a cookie), and the redirect must be identical whatever the claim state.
+- **Decision: no "saved" message.** After a save or a removal the owner is sent back to the manage page, where the change shows. The spec says confirmations appear inside the screens, so a message there is a later improvement. Adding one would put something in the redirect (a query or a cookie), and the redirect must be identical whatever the claim state. (Changed after the review, see "Review of ticket 7": that reason was wrong.)
 - **Error (my test).** One test of mine sent a date that I thought was in the past (10 June 2031) while the test clock said 1 May 2031. It was a perfectly good future date and was accepted. I meant 1 April.
 - **Error (an old test).** The existing rule 2 test that compares the manage pages of two different lists failed once the manage page had Edit and Remove links. Gift numbers are in the links now, and they differ from list to list. The test now replaces gift numbers with a word first, like it already did for the two codes. It still compares the whole page.
 - **Confusing.** A page title and a heading both show a gift's name, and the tests read links by their words ("Edit Blender") instead of by address, as a person finds them. A gift named with an apostrophe arrives as `&#39;` in the HTML, so the test helper decodes it before comparing.
@@ -319,3 +319,15 @@ Changed the code one way at a time, ran `npm test`, and checked that something w
 ### Not done
 
 - The Claude Code cloud session check could not be run from here. It needs a person to open the repo in Claude Code on the web.
+
+### Review of ticket 7
+
+Gemini Neon reviewed Claude's work and found no blockers. Changed because of it:
+
+- **A "saved" message after all.** My reason for leaving it out was wrong: the redirect has to be the same for claimed and unclaimed gifts, not silent about what the owner did. The redirect now ends in `?done=edited`, `?done=removed` or `?done=details`, and the manage page shows a fixed sentence for those three words and nothing for any other. The same-answers test still compares claimed with unclaimed.
+- **A date that has passed.** The details page now says that it can stay as it is.
+- **A refused edit of a gift that has gone** now shows what needs fixing, not only what was typed.
+- **A page for unknown addresses** (`404.astro`), with the private headers, because a private link with a piece missing is still private.
+- One "today" for the whole details request, and more tests: a cancel code on the owner's pages, HTML in a gift's name, the Remove script's names. A test helper decoded text boxes twice; it now does it once.
+- Left for ticket 8: when the whole list goes at the same moment as a save, the page says the gift has gone, not the list.
+- Left for ticket 10: private pages have the gift's name in their title.
