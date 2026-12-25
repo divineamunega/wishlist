@@ -1,0 +1,34 @@
+---
+// The boxes for a gift's name, price, shop link and note. The "add a gift" form on the manage page and the
+// "edit a gift" page both use it, so the two always look the same, and their messages come from one place
+// (checkGiftValues in gifts.ts). `values` is what is typed in the boxes, as text; `errors` is what is wrong.
+const { action, values, errors, submitLabel } = Astro.props;
+---
+
+<form method="post" action={action}>
+  <p>
+    <label for="name">Name of the gift</label><br />
+    <input id="name" name="name" value={values.name} required aria-invalid={errors.name ? "true" : undefined} aria-describedby={errors.name ? "name-error" : undefined} />
+  </p>
+  {errors.name && <p id="name-error">{errors.name}</p>}
+
+  <p>
+    <label for="price">Price in naira (optional)</label><br />
+    <input id="price" name="price" value={values.price} inputmode="numeric" aria-invalid={errors.price ? "true" : undefined} aria-describedby={errors.price ? "price-error" : undefined} />
+  </p>
+  {errors.price && <p id="price-error">{errors.price}</p>}
+
+  <p>
+    <label for="shop_link">Shop link (optional)</label><br />
+    <input id="shop_link" name="shop_link" value={values.shop_link} type="url" aria-invalid={errors.shop_link ? "true" : undefined} aria-describedby={errors.shop_link ? "shop_link-error" : undefined} />
+  </p>
+  {errors.shop_link && <p id="shop_link-error">{errors.shop_link}</p>}
+
+  <p>
+    <label for="note">Note (optional)</label><br />
+    <textarea id="note" name="note" rows="3" aria-invalid={errors.note ? "true" : undefined} aria-describedby={errors.note ? "note-error" : undefined}>{values.note}</textarea>
+  </p>
+  {errors.note && <p id="note-error">{errors.note}</p>}
+
+  <button type="submit">{submitLabel}</button>
+</form>

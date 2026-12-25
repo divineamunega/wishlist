@@ -47,7 +47,11 @@ export function readValues(form: FormData | null): Values {
 }
 
 // Returns a message for each field that is not acceptable. No messages means the form is fine.
-export function checkValues(values: Values, today: string): Errors {
+//
+// A date has to be today or later (rule 6), with one exception: the owner editing a list whose date has already
+// passed can leave that date as it is. `savedDate` is the date the list has now, read by the server. A date that
+// is different from it is a new date, and has to be today or later like any other.
+export function checkValues(values: Values, today: string, savedDate?: string): Errors {
   const errors: Errors = {};
 
   const nameLength = countCharacters(values.first_name, LIMITS.first_name);
@@ -69,7 +73,7 @@ export function checkValues(values: Values, today: string): Errors {
     errors.event_date = "Pick the date of the event.";
   } else if (!isRealDate(values.event_date)) {
     errors.event_date = "That is not a real date. Use the form year-month-day, for example 2031-06-01.";
-  } else if (values.event_date < today) {
+  } else if (values.event_date < today && values.event_date !== savedDate) {
     // Year-month-day dates sort correctly as plain text, so < means "earlier".
     errors.event_date = `The event date cannot be before today. Today is ${formatDate(today)} in Nigeria.`;
   }
@@ -98,6 +102,16 @@ export async function createList(db: D1Database, values: Values): Promise<string
     .bind(newCode(), privateCode, values.first_name, values.event, values.event_date)
     .run();
   return privateCode;
+}
+
+// Changes the first name, event and date of the list with this private code. Returns false when there is no such
+// list, and then nothing was saved. The two codes never change, so both links keep working.
+export async function updateList(db: D1Database, privateCode: string, values: Values): Promise<boolean> {
+  const { results } = await db
+    .prepare("UPDATE lists SET first_name = ?, event = ?, event_date = ? WHERE private_code = ? RETURNING id")
+    .bind(values.first_name, values.event, values.event_date, privateCode)
+    .all<{ id: number }>();
+  return results.length > 0;
 }
 
 const sharedColumns = "share_code AS shareCode, first_name AS firstName, event, event_date AS eventDate";

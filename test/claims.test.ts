@@ -596,10 +596,15 @@ describe("the claim page (addressed by the cancel code)", () => {
 describe("the surprise is kept (rule 2)", () => {
   const countLine = /\d+ of \d+ gifts? claimed/;
 
-  // The manage page, with the two codes and the count taken out, so two versions can be compared.
+  // The manage page, with the two codes, the gift numbers (in the Edit and Remove links, different in every list)
+  // and the count taken out, so two versions can be compared.
   async function manageView(list: { privatePath: string; privateCode: string; shareCode: string }) {
     const response = await get(list.privatePath);
-    const html = (await response.text()).replaceAll(list.privateCode, "PRIVATE").replaceAll(list.shareCode, "SHARE").replace(countLine, "N of M gifts claimed");
+    const html = (await response.text())
+      .replaceAll(list.privateCode, "PRIVATE")
+      .replaceAll(list.shareCode, "SHARE")
+      .replace(/\/gift\/\d+/g, "/gift/ID")
+      .replace(countLine, "N of M gifts claimed");
     const headers = [...response.headers].filter(([name]) => name !== "date");
     return { html, headers, status: response.status };
   }

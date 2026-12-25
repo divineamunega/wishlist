@@ -9,3 +9,10 @@ export const privateHeaders = {
   "X-Robots-Tag": "noindex",
   "Cache-Control": "no-store",
 };
+
+// The answer for any request that is not a page view or a form: only GET, HEAD and POST are used on the owner's
+// pages. Nothing is changed or even looked up, and the answer carries the same privacy headers as the pages do.
+export function refuseOtherMethods(request: Request): Response | null {
+  if (request.method === "GET" || request.method === "HEAD" || request.method === "POST") return null;
+  return new Response("This page can only be looked at, or used to send its form.", { status: 405, headers: { Allow: "GET, HEAD, POST", ...privateHeaders } });
+}

@@ -1,0 +1,79 @@
+---
+import { env } from "cloudflare:workers";
+import Page from "../../../../layouts/Page.astro";
+import GiftForm from "../../../../components/GiftForm.astro";
+import GiftGone from "../../../../components/GiftGone.astro";
+import ListGone from "../../../../components/ListGone.astro";
+import { checkGiftValues, EDIT_WARNING, giftForOwner, giftToValues, readGiftId, readGiftValues, updateGift } from "../../../../gifts";
+import type { GiftErrors, GiftValues } from "../../../../gifts";
+import { findByPrivateCode } from "../../../../lists";
+import { privateHeaders, refuseOtherMethods } from "../../../../privateHeaders";
+
+// Changing one gift of the owner's list. Everything here is for the owner only, so every answer, the "no such
+// list" and "no such gift" answers included, carries the privacy headers.
+for (const [name, value] of Object.entries(privateHeaders)) Astro.response.headers.set(name, value);
+
+// GET and HEAD show the form and change nothing (rule 4). POST is the press of its button.
+const refused = refuseOtherMethods(Astro.request);
+if (refused) return refused;
+
+// Both the list and the gift are found through the private code in the address, so a gift number from
+// another list, or the share code, finds nothing. The page never asks whether the gift is claimed (rule 2):
+// it is the same page for every gift.
+const list = await findByPrivateCode(env.DB, Astro.params.code ?? "");
+const giftId = readGiftId(Astro.params.gift ?? "");
+const gift = list && giftId !== null ? await giftForOwner(env.DB, list.privateCode, giftId) : null;
+
+let values: GiftValues = gift ? giftToValues(gift) : { name: "", price: "", shop_link: "", note: "" };
+let errors: GiftErrors = {};
+// True when the owner pressed Save and the gift turned out not to be there any more.
+let lostWhileEditing = false;
+
+if (Astro.request.method === "POST" && list) {
+  const form = await Astro.request.formData().catch(() => null);
+  values = readGiftValues(form);
+  if (!gift) {
+    lostWhileEditing = true;
+  } else {
+    errors = checkGiftValues(values);
+    if (Object.keys(errors).length === 0) {
+      // The gift can be removed in another tab between the look above and this statement: then nothing is saved.
+      if (await updateGift(env.DB, list.privateCode, gift.id, values)) {
+        // 303 sends the browser to the manage page with a plain GET, so reloading it never sends the form twice.
+        return new Response(null, { status: 303, headers: { Location: `/manage/${list.privateCode}`, ...privateHeaders } });
+      }
+      lostWhileEditing = true;
+    } else {
+      Astro.response.status = 400;
+    }
+  }
+}
+
+if (!list || !gift || lostWhileEditing) Astro.response.status = 404;
+const privatePath = `/manage/${list?.privateCode}`;
+---
+
+{
+  !list ? (
+    <ListGone />
+  ) : !gift || lostWhileEditing ? (
+    <GiftGone privatePath={privatePath}>
+      {
+        lostWhileEditing && (
+          <>
+            <p>Nothing was saved. The gift may have been removed in another tab or window. What you typed is below: you can add it as a new gift.</p>
+            <GiftForm action={privatePath} values={values} errors={{}} submitLabel="Add this as a new gift" />
+          </>
+        )
+      }
+    </GiftGone>
+  ) : (
+    <Page title={`Edit ${gift.name}`}>
+      <h1>Edit {gift.name}</h1>
+      <p>{EDIT_WARNING}</p>
+      {Object.keys(errors).length > 0 && <p role="alert">Some details need fixing. Nothing has been changed.</p>}
+      <GiftForm action={`${privatePath}/gift/${gift.id}`} values={values} errors={errors} submitLabel="Save changes" />
+      <p><a href={privatePath}>Back to your list</a></p>
+    </Page>
+  )
+}

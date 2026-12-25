@@ -1,0 +1,16 @@
+---
+// What the owner sees when the gift they are working on is not there: removed in another tab or window, or a
+// gift number that was never on this list. It is the same page for every such gift, whatever happened to it.
+// Whatever is put inside it is shown between the message and the way back.
+import Page from "../layouts/Page.astro";
+import { GIFT_GONE } from "../gifts";
+
+const { privatePath, afterRemoving } = Astro.props;
+---
+
+<Page title="Gift not found">
+  <h1>{GIFT_GONE}</h1>
+  {afterRemoving && <p>If you just removed it, that worked, even if you pressed the button twice.</p>}
+  <slot />
+  <p><a href={privatePath}>Back to your list</a></p>
+</Page>

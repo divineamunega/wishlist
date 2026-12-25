@@ -1,19 +1,18 @@
 // A friend claiming a gift (rule 1), and what the owner may learn about it (rule 2).
 
+import { GIFT_GONE } from "./gifts";
+
 // The sentences a friend sees. The first two are fixed by the spec (rule 1).
 export const MESSAGES = {
   taken: "Someone just claimed this. Pick another gift.",
-  gone: "This gift is no longer on the list.",
+  gone: GIFT_GONE,
   alreadyClaimed: "This gift is already claimed.",
   badForm: "Something went wrong with that claim. Go back to the list and try again.",
   claimGone: "This claim no longer exists.",
 };
 
-// Reads the gift number from the address. Only plain whole numbers from 1 are gift numbers, with
-// no sign, no decimals and no leading zero. At most 15 digits keeps it a number JavaScript holds exactly.
-export function readGiftId(text: string): number | null {
-  return /^[1-9]\d{0,14}$/.test(text) ? Number(text) : null;
-}
+// The gift number in an address is read the same way for the owner and for friends, so it lives in gifts.ts.
+export { readGiftId } from "./gifts";
 
 // Reads the secret code from the claim form. The confirmation page makes it with newCode() in
 // lists.ts: 16 random bytes written as 22 letters, digits, "-" and "_". Anything else is refused.

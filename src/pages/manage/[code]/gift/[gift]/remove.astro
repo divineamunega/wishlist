@@ -1,0 +1,68 @@
+---
+import { env } from "cloudflare:workers";
+import Page from "../../../../../layouts/Page.astro";
+import GiftGone from "../../../../../components/GiftGone.astro";
+import ListGone from "../../../../../components/ListGone.astro";
+import { EDIT_WARNING, giftForOwner, readGiftId, removeGift } from "../../../../../gifts";
+import { findByPrivateCode } from "../../../../../lists";
+import { privateHeaders, refuseOtherMethods } from "../../../../../privateHeaders";
+
+// Removing a gift takes two steps, so a tap that was not meant cannot remove anything, with or without
+// JavaScript: this page, opened by the Remove link, only asks (and changes nothing, rule 4). Pressing its
+// button sends a form to this same address, and that POST is what removes the gift.
+for (const [name, value] of Object.entries(privateHeaders)) Astro.response.headers.set(name, value);
+
+const refused = refuseOtherMethods(Astro.request);
+if (refused) return refused;
+
+// The gift is found through the private code in the address, so a gift number from another list finds
+// nothing. Nothing here asks whether the gift is claimed (rule 2): both kinds get the same page and the same answer.
+const list = await findByPrivateCode(env.DB, Astro.params.code ?? "");
+const giftId = readGiftId(Astro.params.gift ?? "");
+// A press of the button needs no look first: the one statement below says whether the gift was there.
+const gift = Astro.request.method !== "POST" && list && giftId !== null ? await giftForOwner(env.DB, list.privateCode, giftId) : null;
+
+// The press of the button. Nothing in the form is read: the address says which gift.
+if (Astro.request.method === "POST" && list && giftId !== null && (await removeGift(env.DB, list.privateCode, giftId))) {
+  // 303 sends the browser to the manage page with a plain GET, so reloading it never sends the button press again.
+  return new Response(null, { status: 303, headers: { Location: `/manage/${list.privateCode}`, ...privateHeaders } });
+}
+
+// A POST that got this far removed nothing: a second press, or the gift was removed in another tab.
+const stillThere = gift;
+if (!list || !stillThere) Astro.response.status = 404;
+const privatePath = `/manage/${list?.privateCode}`;
+---
+
+{
+  !list ? (
+    <ListGone />
+  ) : !stillThere ? (
+    <GiftGone privatePath={privatePath} afterRemoving />
+  ) : (
+    <Page title={`Remove ${stillThere.name}`}>
+      <h1>Remove {stillThere.name}?</h1>
+      <p>{EDIT_WARNING}</p>
+      <p>Removing it takes it off your list and off the list your friends see. It cannot be undone.</p>
+      <form id="remove-form" method="post" action={`${privatePath}/gift/${stillThere.id}/remove`}>
+        <button id="remove-button" type="submit">Yes, remove {stillThere.name}</button>
+      </form>
+      <p><a href={privatePath}>No, keep it</a></p>
+
+      {/* Without JavaScript this page still works. These lines only stop a double tap sending the form twice. */}
+      <script is:inline>
+        const form = document.getElementById("remove-form");
+        const button = document.getElementById("remove-button");
+        // Turn the button off as the form is sent.
+        form.addEventListener("submit", () => {
+          button.disabled = true;
+        });
+        // Runs when the page is shown, including when the owner comes back with the Back button
+        // and the browser brings the old page back with the button still off. Turn it on again.
+        window.addEventListener("pageshow", () => {
+          button.disabled = false;
+        });
+      </script>
+    </Page>
+  )
+}

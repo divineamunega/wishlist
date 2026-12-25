@@ -71,7 +71,7 @@ export async function addGift(privatePath: string, fields: Record<string, string
 
 // HTMLRewriter gives an attribute's text as it was written in the HTML, so "&amp;" must be turned
 // back into "&" to get the address a browser would open.
-const readAttribute = (text: string | null) =>
+export const readAttribute = (text: string | null) =>
   text?.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&") ?? null;
 
 // Every link in the HTML, as a browser reads it: where it goes and what its rel says.
@@ -208,4 +208,78 @@ export async function readCancelPage(html: string) {
     });
   await rewriter.transform(new Response(html)).text();
   return found;
+}
+
+// ---- Editing and removing (ticket 7) ----
+
+// Every link in the HTML with the words a person reads on it.
+export async function textLinks(html: string) {
+  const found: { href: string; text: string }[] = [];
+  const rewriter = new HTMLRewriter().on("a", {
+    element: (a) => void found.push({ href: readAttribute(a.getAttribute("href")) ?? "", text: "" }),
+    text: (chunk) => void (found[found.length - 1].text += chunk.text),
+  });
+  await rewriter.transform(new Response(html)).text();
+  return found.map((link) => ({ href: link.href, text: readAttribute(link.text.replace(/\s+/g, " ").trim())! }));
+}
+
+// The gifts on the owner's manage page, in order, with the addresses of their "Edit" and "Remove" links
+// as a person finds them: by the words on the link.
+export async function ownerGifts(privatePath: string) {
+  const links = await textLinks(await (await get(privatePath)).text());
+  const gifts: { name: string; id: number; edit: string; remove: string }[] = [];
+  for (const link of links) {
+    const edit = /^Edit (.+)$/.exec(link.text);
+    const id = /\/gift\/(\d+)$/.exec(link.href)?.[1];
+    if (!edit || !id) continue;
+    const remove = links.find((other) => other.text === `Remove ${edit[1]}` && other.href === `${link.href}/remove`);
+    if (!remove) throw new Error(`The manage page has an Edit link for ${edit[1]} but no matching Remove link`);
+    gifts.push({ name: edit[1], id: Number(id), edit: link.href, remove: remove.href });
+  }
+  return gifts;
+}
+
+// What the boxes of the (only) form on a page hold: what a browser would send if the button were pressed.
+export async function formFields(html: string) {
+  const fields: Record<string, string> = {};
+  let area: string | null = null;
+  const rewriter = new HTMLRewriter()
+    .on("input[name]", { element: (input) => void (fields[input.getAttribute("name")!] = readAttribute(input.getAttribute("value")) ?? "") })
+    .on("textarea[name]", {
+      element: (textarea) => {
+        area = textarea.getAttribute("name");
+        fields[area!] = "";
+      },
+      text: (chunk) => void (fields[area!] += chunk.text),
+    });
+  await rewriter.transform(new Response(html)).text();
+  for (const name of Object.keys(fields)) fields[name] = readAttribute(fields[name])!;
+  return fields;
+}
+
+// One attribute of the first element that matches, or null when there is none.
+export async function attributeOf(html: string, selector: string, attribute: string) {
+  let found: string | null = null;
+  const rewriter = new HTMLRewriter().on(selector, { element: (element) => void (found ??= element.getAttribute(attribute)) });
+  await rewriter.transform(new Response(html)).text();
+  return found as string | null;
+}
+
+// The messages a refused form shows, by the field they are about.
+export const errorLines = (html: string) =>
+  Object.fromEntries([...html.matchAll(/<p id="([a-z_]+)-error">(.*?)<\/p>/g)].map((match) => [match[1], match[2]]));
+
+// The part of a page that belongs to one gift: from its <li> to the end of it.
+export const listItems = (html: string) => html.split("<li>").slice(1).map((block) => block.split("</li>")[0]);
+
+// An answer written down so that two lists can be compared: the codes and gift numbers, which
+// differ from list to list, are replaced by words. The date changes every second and the length
+// follows the gift numbers' digits, so they are left out; the page itself is compared whole.
+export async function snapshot(response: Response, list: { privateCode: string; shareCode: string }) {
+  const swap = (text: string) => text.replaceAll(list.privateCode, "PRIVATE").replaceAll(list.shareCode, "SHARE").replace(/\/gift\/\d+/g, "/gift/ID");
+  return {
+    status: response.status,
+    headers: [...response.headers].filter(([name]) => name !== "date" && name !== "content-length").map(([name, value]) => [name, swap(value)]),
+    html: swap(await response.text()),
+  };
 }

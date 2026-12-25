@@ -2,6 +2,7 @@
 import { env } from "cloudflare:workers";
 import { now, todayInNigeria } from "../clock";
 import Page from "../layouts/Page.astro";
+import ListForm from "../components/ListForm.astro";
 import { checkValues, createList, readValues } from "../lists";
 import { privateHeaders } from "../privateHeaders";
 
@@ -33,27 +34,7 @@ const hasErrors = Object.keys(errors).length > 0;
 
   <h2>Make your list</h2>
   {hasErrors && <p role="alert">Some details need fixing. Nothing has been saved yet.</p>}
-  <form method="post" action="/">
-    <p>
-      <label for="first_name">Your first name</label><br />
-      <input id="first_name" name="first_name" value={values.first_name} required aria-invalid={errors.first_name ? "true" : undefined} aria-describedby={errors.first_name ? "first_name-error" : undefined} />
-    </p>
-    {errors.first_name && <p id="first_name-error">{errors.first_name}</p>}
-
-    <p>
-      <label for="event">The event, such as birthday or wedding</label><br />
-      <input id="event" name="event" value={values.event} required aria-invalid={errors.event ? "true" : undefined} aria-describedby={errors.event ? "event-error" : undefined} />
-    </p>
-    {errors.event && <p id="event-error">{errors.event}</p>}
-
-    <p>
-      <label for="event_date">The date of the event</label><br />
-      <input id="event_date" name="event_date" type="date" min={todayInNigeria()} value={values.event_date} required aria-invalid={errors.event_date ? "true" : undefined} aria-describedby={errors.event_date ? "event_date-error" : undefined} />
-    </p>
-    {errors.event_date && <p id="event_date-error">{errors.event_date}</p>}
-
-    <button type="submit">Make my list</button>
-  </form>
+  <ListForm action="/" values={values} errors={errors} submitLabel="Make my list" min={todayInNigeria()} />
 
   <footer>&copy; {year}</footer>
 </Page>
