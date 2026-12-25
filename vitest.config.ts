@@ -1,20 +1,24 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
+const built = "./.cloudflare/output/v1/workers/default";
+
 // The tests send requests to the app exactly as `cf build` wrote it, running in
-// Cloudflare's own runtime (workerd) with a fresh local database each run.
+// Cloudflare's own runtime (workerd) with a local database.
 // So `npm test` builds first (see package.json).
 export default defineConfig({
   plugins: [
     cloudflareTest(async () => ({
-      main: "./.cloudflare/output/v1/workers/default/bundle/entry.mjs",
+      main: `${built}/bundle/entry.mjs`,
+      // Use the same settings as the live app, from cloudflare.config.ts,
+      // but never the live database.
+      config: true,
+      remoteBindings: false,
       miniflare: {
-        compatibilityDate: "2026-12-01",
-        compatibilityFlags: ["nodejs_compat"],
-        d1Databases: ["DB"],
+        assets: { directory: `${built}/assets`, binding: "ASSETS" },
         bindings: { TEST_MIGRATIONS: await readD1Migrations("./migrations") },
       },
     })),
   ],
-  test: { setupFiles: ["./test/apply-migrations.ts"] },
+  test: { setupFiles: ["./test/setup.ts"] },
 });

@@ -32,7 +32,7 @@ Entries are in the order they happened. Tags: **Step**, **Error**, **Confusing**
 
 - **Step.** Goal: tests that send requests to the running app, with a real local D1 database that has the migrations applied. First try: the Cloudflare Vitest plugin (`@cloudflare/vitest-plugin`), which runs tests inside Cloudflare's own runtime.
 - **Error.** The author's other project uses that plugin, but its tests import code directly. Asking the plugin to run the Astro app straight from its source (`@astrojs/cloudflare/entrypoints/server`) failed: `Could not resolve ...` and `Cannot find module cloudflare:test-internal`. Astro's code uses special imports that only Astro's own build understands, and the adapter also starts its own Cloudflare runtime, so the two collide. Getting it to work would need fragile glue code.
-- **Fix.** Point the plugin at the built app instead (`.cloudflare/output/v1/workers/default/bundle/entry.mjs`), so `npm test` is "build, then test". It works first time, takes about 7 seconds, and has a bonus: the tests run exactly the thing that gets deployed. The same build can be deployed afterwards.
+- **Fix.** Point the plugin at the built app instead (`.cloudflare/output/v1/workers/default/bundle/entry.mjs`), so `npm test` is "build, then test". It works first time, takes about 10 seconds, and has a bonus: the tests run exactly the thing that gets deployed. The same build can be deployed afterwards.
 - **Step.** The plugin runs the tests and the app in the same runtime. That lets a test move the server's clock with `vi.useFakeTimers({ now })`, with no special code in the app. The app reads the time in one place, `src/clock.ts`, and only from the server. To see the clock in action, the page footer prints the current year.
 - **Step.** Test that a visitor cannot set the clock: try a `?now=` address, `x-now` and `Date` headers and a `now` cookie claiming the year 2099, and check the page still shows the test's clock. The real protection is that no code reads the request for the time.
 - **Error.** First test run: 2 of 3 failed. The page contained `&copy; 2031` but the test looked for the `©` symbol. Astro writes the HTML code `&copy;` for it. Fix: assert on the HTML as the server sends it. Lesson: tests see the page's HTML, not what a browser draws.
@@ -68,6 +68,20 @@ Entries are in the order they happened. Tags: **Step**, **Error**, **Confusing**
 ### Running it on a laptop
 
 - **Error.** `npm run dev` started but the page returned a 500 error. Cause: the local database had no tables yet because migrations only ran inside the tests. Fix: `npm run db:local` once (`cf d1 migrations apply <id> --local`). Lesson: a local database is a separate, empty copy until you apply the migrations to it.
+
+### Second opinion from a different AI
+
+- **Step.** A different company's AI (Gemini Neon) reviewed the code, which Claude wrote. All tests were passing, and it still found problems that would have hurt on the very next ticket.
+- **Error.** Data written by one test was still there for the next one. Nothing showed it yet, because no test wrote anything. Fix: empty the database and apply the migrations before every test (`test/setup.ts`).
+- **Error.** Asking for an address that doesn't exist crashed inside the tests, because the test setup didn't include the app's static files. Fix: add them, and load the rest of the settings from `cloudflare.config.ts` so the tests and the live app can't drift apart.
+- **Error.** `npm run deploy` could be run from a laptop, skipping the tests and changing the live database. Fix: it now refuses to run anywhere except Cloudflare's build machine.
+- **Confusing.** On Windows, `&&` works inside npm commands, but pasting a line containing `&&` into the older Windows PowerShell gives an error. Students should run `npm test`, not the commands inside it.
+- **Step.** The tools need Node 22.23.4 or newer, or Node 24. Tell students to install Node 24.
+- **Lesson.** Passing tests only prove what they check. A second reader finds what nobody thought to check.
+
+### Still to try before writing lesson 1
+
+- The Cloudflare dashboard steps for connecting GitHub. This build used commands and an existing build token, which a student won't have.
 
 ### Not done
 

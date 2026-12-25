@@ -8,10 +8,10 @@
     "db:local": "cf d1 migrations apply 22bc07cb-3c9d-4dc3-9993-f4b5fe0e803a --local",
     "build": "cf build",
     "test": "cf build && vitest run",
-    "deploy": "cf d1 migrations apply 22bc07cb-3c9d-4dc3-9993-f4b5fe0e803a && cf deploy --prebuilt"
+    "deploy": "node scripts/only-in-cloudflare.mjs && cf d1 migrations apply 22bc07cb-3c9d-4dc3-9993-f4b5fe0e803a && cf deploy --prebuilt"
   },
   "engines": {
-    "node": ">=22"
+    "node": "^22.23.4 || ^24.0.0 || >=26.0.0"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^15.0.0",

@@ -1,9 +1,7 @@
-import { exports } from "cloudflare:workers";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { env, exports } from "cloudflare:workers";
+import { describe, expect, it, vi } from "vitest";
 
-const get = (path = "/", init?: RequestInit) => exports.default.fetch(`https://example.com${path}`, init);
-
-afterEach(() => vi.useRealTimers());
+const get = (path = "/", init?: RequestInit) => exports.default!.fetch(`https://example.com${path}`, init);
 
 describe("home page", () => {
   it("opens, with the database working behind it", async () => {
@@ -32,4 +30,22 @@ describe("home page", () => {
       expect(html).not.toContain("2099");
     }
   });
+});
+
+describe("unknown address", () => {
+  it("is not found, and does not crash", async () => {
+    expect((await get("/no-such-page")).status).toBe(404);
+  });
+});
+
+describe("the test database", () => {
+  const leftovers = () => env.DB.prepare("SELECT key FROM app_meta WHERE key = 'leftover'").first();
+
+  // Each test checks for the other's row, so this fails in either order if data leaks.
+  for (const name of ["one test", "the next test"]) {
+    it(`starts clean for ${name}`, async () => {
+      expect(await leftovers()).toBeNull();
+      await env.DB.prepare("INSERT INTO app_meta (key, value) VALUES ('leftover', '1')").run();
+    });
+  }
 });
