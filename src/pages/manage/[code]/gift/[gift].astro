@@ -20,7 +20,7 @@ if (refused) return refused;
 // Both the list and the gift are found through the private code in the address, so a gift number from
 // another list, or the share code, finds nothing. The page never asks whether the gift is claimed (rule 2):
 // it is the same page for every gift.
-const list = await findByPrivateCode(env.DB, Astro.params.code ?? "");
+let list = await findByPrivateCode(env.DB, Astro.params.code ?? "");
 const giftId = readGiftId(Astro.params.gift ?? "");
 const lookUp = () => (list && giftId !== null ? giftForOwner(env.DB, list.privateCode, giftId) : Promise.resolve(null));
 
@@ -29,6 +29,13 @@ let values: GiftValues = { name: "", price: "", shop_link: "", note: "" };
 let errors: GiftErrors = {};
 // True when the owner pressed Save and the gift turned out not to be there any more.
 let lostWhileEditing = false;
+
+// A gift that was not found, or a save that saved nothing, can also mean that the whole list went at this very moment
+// (the owner deleted it in another tab). Only on that path the list is looked up again, so the page can say which of
+// the two is gone: if the list is, nothing about the gift is true any more.
+const askAgainForList = async () => {
+  if (list) list = await findByPrivateCode(env.DB, list.privateCode);
+};
 
 if (Astro.request.method === "POST" && list) {
   const form = await Astro.request.formData().catch(() => null);
@@ -42,15 +49,21 @@ if (Astro.request.method === "POST" && list) {
       return new Response(null, { status: 303, headers: { Location: `/manage/${list.privateCode}?done=edited`, ...privateHeaders } });
     }
     lostWhileEditing = true;
+    await askAgainForList();
   } else {
     // Refused. The page needs the gift's name to say what was being edited, and a gift that is not there is a 404, not a 400.
     gift = await lookUp();
-    if (gift) Astro.response.status = 400;
-    else lostWhileEditing = true;
+    if (gift) {
+      Astro.response.status = 400;
+    } else {
+      lostWhileEditing = true;
+      await askAgainForList();
+    }
   }
 } else {
   gift = await lookUp();
   if (gift) values = giftToValues(gift);
+  else await askAgainForList();
 }
 
 if (!list || !gift || lostWhileEditing) Astro.response.status = 404;

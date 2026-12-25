@@ -17,7 +17,7 @@ if (refused) return refused;
 
 // The gift is found through the private code in the address, so a gift number from another list finds
 // nothing. Nothing here asks whether the gift is claimed (rule 2): both kinds get the same page and the same answer.
-const list = await findByPrivateCode(env.DB, Astro.params.code ?? "");
+let list = await findByPrivateCode(env.DB, Astro.params.code ?? "");
 const giftId = readGiftId(Astro.params.gift ?? "");
 // A press of the button needs no look first: the one statement below says whether the gift was there.
 const gift = Astro.request.method !== "POST" && list && giftId !== null ? await giftForOwner(env.DB, list.privateCode, giftId) : null;
@@ -28,7 +28,10 @@ if (Astro.request.method === "POST" && list && giftId !== null && (await removeG
   return new Response(null, { status: 303, headers: { Location: `/manage/${list.privateCode}?done=removed`, ...privateHeaders } });
 }
 
-// A POST that got this far removed nothing: a second press, or the gift was removed in another tab.
+// A POST that got this far removed nothing: a second press, or the gift was removed in another tab. A page that found no
+// gift is the same. Both can also mean that the whole list went at this very moment (the owner deleted it in another tab),
+// and then it is the list that is gone, not the gift. Only on this path is the list looked up again to tell which.
+if (list && !gift) list = await findByPrivateCode(env.DB, list.privateCode);
 const stillThere = gift;
 if (!list || !stillThere) Astro.response.status = 404;
 const privatePath = `/manage/${list?.privateCode}`;

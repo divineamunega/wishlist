@@ -25,7 +25,8 @@ const giftId = readGiftId(Astro.params.gift ?? "");
 const list = await findByShareCode(env.DB, shareCode);
 
 // What went wrong, if anything. Each one has its own message and status code:
-// - "listGone" and "gone" are 404 (not found). A gift that was removed, a gift number nobody was ever given
+// - "listGone" and "gone" are 404 (not found). The list can have gone a moment after the page was opened, because the owner
+//   deleted it: that is "listGone", not "gone". A gift that was removed, a gift number nobody was ever given
 //   and a gift on another list all get the same answer, so nobody can use it to learn about other lists.
 //   410 (gone for good) would claim to know the gift once existed, which we cannot say.
 // - "taken" is 409 (conflict): the gift exists but someone else got there first.
@@ -47,7 +48,7 @@ if (!list) {
     const result = await claimGift(env.DB, list.shareCode, giftId, code);
     // 303 sends the browser to a plain GET, so reloading the next page never sends the form again.
     if (result === "claimed") return new Response(null, { status: 303, headers: { Location: `/claim/${code}`, ...privateHeaders } });
-    problem = result === "taken" ? "taken" : result === "gone" ? "gone" : "badForm";
+    problem = result === "taken" ? "taken" : result === "gone" ? "gone" : result === "listGone" ? "listGone" : "badForm";
   }
 } else {
   const gift = await giftToClaim(env.DB, list.shareCode, giftId);

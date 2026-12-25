@@ -18,7 +18,7 @@ const refused = refuseOtherMethods(Astro.request);
 if (refused) return refused;
 
 // Only the private code opens this page. The share code is looked up in a different column.
-const list = await findByPrivateCode(env.DB, Astro.params.code ?? "");
+let list = await findByPrivateCode(env.DB, Astro.params.code ?? "");
 if (!list) Astro.response.status = 404;
 
 let values: GiftValues = { name: "", price: "", shop_link: "", note: "" };
@@ -37,9 +37,12 @@ if (list && Astro.request.method === "POST") {
       // 303 sends the browser to the manage page with a plain GET, so reloading it never sends the form twice.
       return new Response(null, { status: 303, headers: { Location: `/manage/${list.privateCode}`, ...privateHeaders } });
     }
-    errors.full = `Your list already has ${GIFT_LIMITS.per_list} gifts, the most it can hold. This gift was not added.`;
+    // Nothing was saved. Either the list holds 50 gifts, or the list went at this very moment (the owner deleted it in
+    // another tab). Only now is it worth asking which, so the owner is told what is true.
+    list = await findByPrivateCode(env.DB, list.privateCode);
+    if (list) errors.full = `Your list already has ${GIFT_LIMITS.per_list} gifts, the most it can hold. This gift was not added.`;
   }
-  Astro.response.status = 400;
+  Astro.response.status = list ? 400 : 404;
 }
 
 // The gifts and the number claimed come from two separate queries. The gifts query never touches

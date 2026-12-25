@@ -286,3 +286,51 @@ export async function snapshot(response: Response, list: { privateCode: string; 
     html: swap(await response.text()),
   };
 }
+
+// ---- Clearing claims and deleting the list (ticket 8) ----
+
+// Makes the list vanish at one exact moment: the instant the app is about to run the next SQL statement that matches.
+// The list (and with it its gifts and claims) is deleted first, then the statement runs, so the app finds nothing,
+// exactly as if the owner had pressed "delete" in another tab between the app's first look and its statement.
+// This works because the tests and the app share one runtime, and `vi.restoreAllMocks` in test/setup.ts puts it back.
+export function listVanishesBefore(statement: RegExp) {
+  const original = env.DB.prepare.bind(env.DB);
+  let vanished = false;
+  const vanish = async () => {
+    if (vanished) return;
+    vanished = true;
+    await original("DELETE FROM lists").run();
+  };
+  const wrap = (real: D1PreparedStatement): D1PreparedStatement =>
+    ({
+      bind: (...values: unknown[]) => wrap(real.bind(...values)),
+      run: async () => (await vanish(), real.run()),
+      all: async () => (await vanish(), real.all()),
+      first: async (column?: string) => (await vanish(), column === undefined ? real.first() : real.first(column)),
+      raw: async () => (await vanish(), real.raw()),
+    }) as unknown as D1PreparedStatement;
+  vi.spyOn(env.DB, "prepare").mockImplementation((sql: string) => (statement.test(sql) ? wrap(original(sql)) : original(sql)));
+  return { didVanish: () => vanished };
+}
+
+// Everything stored, read straight from the database: nothing a page shows proves that nothing was changed.
+export async function everythingInTheDatabase() {
+  const rows = async (table: "lists" | "gifts" | "claims") => (await env.DB.prepare(`SELECT * FROM ${table} ORDER BY id`).all()).results;
+  return { lists: await rows("lists"), gifts: await rows("gifts"), claims: await rows("claims") };
+}
+
+// The answer to an action on a list that has just gone: a 404 that says so, and does not blame a gift, a full list or
+// a save that did not happen. `owners` is true for the owner's pages, which carry the privacy headers.
+export async function expectListGone(response: Response, label: string, owners = true) {
+  expect(response.status, label).toBe(404);
+  expect(response.headers.get("location"), label).toBeNull();
+  if (owners) {
+    const headers = { "referrer-policy": "same-origin", "x-robots-tag": "noindex", "cache-control": "no-store" };
+    for (const [name, value] of Object.entries(headers)) expect(response.headers.get(name), `${label} ${name}`).toBe(value);
+  }
+  const words = visibleText(await response.text());
+  expect(words, label).toContain("This list no longer exists.");
+  for (const wrong of ["This gift is no longer on the list.", "already has 50 gifts", "Nothing was saved", "If you just removed it", "Add this as a new gift"]) {
+    expect(words, `${label}: ${wrong}`).not.toContain(wrong);
+  }
+}

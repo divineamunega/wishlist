@@ -1,6 +1,7 @@
 // A friend claiming a gift (rule 1), and what the owner may learn about it (rule 2).
 
 import { GIFT_GONE } from "./gifts";
+import { findByShareCode } from "./lists";
 
 // The sentences a friend sees. The first two are fixed by the spec (rule 1).
 export const MESSAGES = {
@@ -28,9 +29,10 @@ export function readClaimCode(form: FormData | null): string | null {
 // - "claimed": this friend has the gift. It is also the answer when the very same form arrives twice.
 // - "taken": the gift is claimed, and not with this code.
 // - "gone": no such gift on this list.
+// - "listGone": no such list any more, for example because the owner deleted it a moment ago.
 // - "tryAgain": nothing was saved, yet the gift is free. Either this code already belongs to another
 //   claim, or the gift was claimed and then freed again in the same instant.
-export type ClaimResult = "claimed" | "taken" | "gone" | "tryAgain";
+export type ClaimResult = "claimed" | "taken" | "gone" | "listGone" | "tryAgain";
 
 // Claims a gift for the list with this share code. The database decides who wins.
 //
@@ -70,7 +72,9 @@ async function tryToClaim(db: D1Database, shareCode: string, giftId: number, cod
     )
     .bind(code, giftId, shareCode)
     .first<{ claimed: number; yours: number | null }>();
-  if (!gift) return "gone";
+  // Nothing found: the gift is not on the list, or there is no list. Only now is it worth asking which, so the friend is
+  // told what is true. A list deleted at this very moment takes its gifts with it, and the gift was not the thing that went.
+  if (!gift) return (await findByShareCode(db, shareCode)) ? "gone" : "listGone";
   if (!gift.claimed) return "tryAgain";
   // The same form again (a double tap or a reload) is the success it already was.
   return gift.yours ? "claimed" : "taken";
