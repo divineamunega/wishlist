@@ -114,6 +114,18 @@ export async function updateList(db: D1Database, privateCode: string, values: Va
   return results.length > 0;
 }
 
+// Deletes the list with this private code for good. Returns false when there was no such list, which is also the
+// answer to a second press of the button.
+//
+// It is one DELETE statement, scoped by the private code. The database does the rest: the list's gifts go with it
+// (migration 0003), and every gift's claim goes with the gift (migration 0004). So no gift or claim can be left behind
+// without a list, and a friend who claims a gift at the same moment either claims it before (and the claim goes with
+// the list) or finds nothing after.
+export async function deleteList(db: D1Database, privateCode: string): Promise<boolean> {
+  const { results } = await db.prepare("DELETE FROM lists WHERE private_code = ? RETURNING id").bind(privateCode).all<{ id: number }>();
+  return results.length > 0;
+}
+
 const sharedColumns = "share_code AS shareCode, first_name AS firstName, event, event_date AS eventDate";
 
 // Each link kind looks in its own column, so a share code never opens the manage page.

@@ -1,0 +1,66 @@
+---
+import { env } from "cloudflare:workers";
+import Page from "../../../layouts/Page.astro";
+import ListGone from "../../../components/ListGone.astro";
+import { deleteList, findByPrivateCode } from "../../../lists";
+import { privateHeaders, refuseOtherMethods } from "../../../privateHeaders";
+
+// Deleting the list takes two steps, so a tap that was not meant cannot delete anything, with or without JavaScript:
+// this page, opened by the "Delete this list" link, only asks (and changes nothing, rule 4). Pressing its button sends
+// a form to this same address, and that POST is what deletes. Owner only, so every answer carries the privacy headers.
+for (const [name, value] of Object.entries(privateHeaders)) Astro.response.headers.set(name, value);
+
+const refused = refuseOtherMethods(Astro.request);
+if (refused) return refused;
+
+// Only the private code opens this page, so the share code and a cancel code find no list.
+const list = await findByPrivateCode(env.DB, Astro.params.code ?? "");
+
+// The press of the button. Nothing in the form is read: the address says which list.
+if (list && Astro.request.method === "POST" && (await deleteList(env.DB, list.privateCode))) {
+  // 303 sends the browser to the create page with a plain GET. The address has one fixed word and nothing of the
+  // list: not its code, its name or its event. The create page turns the word into "List deleted".
+  return new Response(null, { status: 303, headers: { Location: "/?done=deleted", ...privateHeaders } });
+}
+
+// Nothing found, or nothing deleted: the list is not there. For a POST that is a second press, or a delete from another tab.
+if (!list || Astro.request.method === "POST") Astro.response.status = 404;
+const gone = !list || Astro.request.method === "POST";
+const privatePath = `/manage/${list?.privateCode}`;
+---
+
+{
+  gone ? (
+    <ListGone>
+      {Astro.request.method === "POST" && <p>If you just deleted it, that worked, even if you pressed the button twice.</p>}
+    </ListGone>
+  ) : (
+    <Page title="Delete your list">
+      <h1>Delete your list for good?</h1>
+      <p>This cannot be undone. Your list, its gifts and every claim on them are deleted.</p>
+      <p>
+        Your private link and your share link stop working. Anyone who opens either one, or a cancel link from a friend, will be told
+        "This list no longer exists." You cannot get the list back.
+      </p>
+      <form id="delete-form" method="post" action={`${privatePath}/delete`}>
+        <button id="delete-button" type="submit">Yes, delete my list for good</button>
+      </form>
+      <p><a href={privatePath}>No, keep my list</a></p>
+
+      {/* Without JavaScript this page still works. These lines only stop a double tap sending the form twice. */}
+      <script is:inline>
+        const form = document.getElementById("delete-form");
+        const button = document.getElementById("delete-button");
+        // Turn the button off as the form is sent.
+        form.addEventListener("submit", () => {
+          button.disabled = true;
+        });
+        // Runs when the page is shown, including when the owner comes back with the Back button
+        // and the browser brings the old page back with the button still off. Turn it on again.
+        window.addEventListener("pageshow", () => {
+          button.disabled = false;
+        });
+      </script>
+    </Page>
+  )
+}

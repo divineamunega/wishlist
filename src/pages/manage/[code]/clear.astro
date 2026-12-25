@@ -1,0 +1,81 @@
+---
+import { env } from "cloudflare:workers";
+import Page from "../../../layouts/Page.astro";
+import ListGone from "../../../components/ListGone.astro";
+import { clearClaims, claimedCount } from "../../../claims";
+import { giftsForOwner } from "../../../gifts";
+import { findByPrivateCode } from "../../../lists";
+import { privateHeaders, refuseOtherMethods } from "../../../privateHeaders";
+
+// Clearing every claim takes two steps, so a tap that was not meant cannot clear anything, with or without
+// JavaScript: this page, opened by the "Clear all claims" link, only warns (and changes nothing, rule 4). Pressing its
+// button sends a form to this same address, and that POST is what clears. Owner only, so every answer carries the
+// privacy headers.
+for (const [name, value] of Object.entries(privateHeaders)) Astro.response.headers.set(name, value);
+
+const refused = refuseOtherMethods(Astro.request);
+if (refused) return refused;
+
+// Only the private code opens this page, so the share code and a cancel code find no list.
+const list = await findByPrivateCode(env.DB, Astro.params.code ?? "");
+
+// The press of the button. Nothing in the form is read: the address says which list.
+if (list && Astro.request.method === "POST") {
+  const cleared = await clearClaims(env.DB, list.privateCode);
+  // 303 sends the browser to the manage page with a plain GET, so reloading it never sends the button press again.
+  // A second press (or a clear from another tab) finds nothing left to clear. That is not an error, and it gets
+  // its own fixed word, so the page can say so. Neither word says which gifts were claimed (rule 2).
+  const done = cleared > 0 ? "cleared" : "nothingtoclear";
+  return new Response(null, { status: 303, headers: { Location: `/manage/${list.privateCode}?done=${done}`, ...privateHeaders } });
+}
+
+if (!list) Astro.response.status = 404;
+// The owner may learn how many gifts are claimed, never which (rule 2). The two numbers come from two separate
+// queries: the gifts' query never touches claims, so no gift can be named here.
+const claimed = list ? await claimedCount(env.DB, list.privateCode) : 0;
+const total = list ? (await giftsForOwner(env.DB, list.privateCode)).length : 0;
+const privatePath = `/manage/${list?.privateCode}`;
+---
+
+{
+  !list ? (
+    <ListGone />
+  ) : claimed === 0 ? (
+    <Page title="Nothing to clear">
+      <h1>There is nothing to clear.</h1>
+      <p>No gift is claimed. If you just cleared the claims, that worked.</p>
+      <p><a href={privatePath}>Back to your list</a></p>
+    </Page>
+  ) : (
+    <Page title="Clear all claims">
+      <h1>Clear all claims?</h1>
+      <p>{claimed} of {total} {total === 1 ? "gift" : "gifts"} claimed.</p>
+      <p>
+        Clearing makes every gift available again, and it wipes genuine claims too. A friend who has really claimed a gift to buy it will not be
+        told, and someone else could claim the same gift, so it might be bought twice.
+      </p>
+      <p>
+        Every cancel link stops working. Opening one says "This claim no longer exists." Clearing cannot be undone.
+      </p>
+      <form id="clear-form" method="post" action={`${privatePath}/clear`}>
+        <button id="clear-button" type="submit">Yes, clear all claims</button>
+      </form>
+      <p><a href={privatePath}>No, keep the claims</a></p>
+
+      {/* Without JavaScript this page still works. These lines only stop a double tap sending the form twice. */}
+      <script is:inline>
+        const form = document.getElementById("clear-form");
+        const button = document.getElementById("clear-button");
+        // Turn the button off as the form is sent.
+        form.addEventListener("submit", () => {
+          button.disabled = true;
+        });
+        // Runs when the page is shown, including when the owner comes back with the Back button
+        // and the browser brings the old page back with the button still off. Turn it on again.
+        window.addEventListener("pageshow", () => {
+          button.disabled = false;
+        });
+      </script>
+    </Page>
+  )
+}

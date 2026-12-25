@@ -1,8 +1,11 @@
 ---
+// What the owner or a friend sees when the list is not there: deleted, or never was. Whatever is put inside it is
+// shown between the message and the way to make a new list.
 import Page from "../layouts/Page.astro";
 ---
 
 <Page title="List not found">
   <h1>This list no longer exists.</h1>
+  <slot />
   <p><a href="/">Make a new list</a></p>
 </Page>

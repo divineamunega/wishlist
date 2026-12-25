@@ -24,12 +24,18 @@ if (Astro.request.method === "POST") {
   Astro.response.status = 400;
 }
 
+// What just happened, said once at the top of the page. The address only carries a fixed word, chosen by what the owner
+// did, and never text that a visitor could write. Any other word shows nothing. Nothing of a deleted list is in it.
+const DONE = new Map([["deleted", "List deleted"]]);
+const done = Astro.request.method === "POST" ? undefined : DONE.get(Astro.url.searchParams.get("done") ?? "");
+
 const year = now().getUTCFullYear();
 const hasErrors = Object.keys(errors).length > 0;
 ---
 
 <Page title="Wishlist">
   <h1>Wishlist</h1>
+  {done && <p role="status">{done}</p>}
   <p>Make a list of gifts you would like, share one link, and let your friends claim them.</p>
 
   <h2>Make your list</h2>

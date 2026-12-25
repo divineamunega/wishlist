@@ -131,6 +131,26 @@ export async function shareCodeOfGift(db: D1Database, giftId: number): Promise<s
   return row?.shareCode ?? null;
 }
 
+// Clears every claim on the list with this private code, and says how many there were (0 for a list that is
+// not there, and for a list with nothing claimed).
+//
+// It is one DELETE statement, scoped by the private code: the claims it can reach are those of gifts that are on that
+// list, so other lists are never touched. The database decides what is deleted, so two presses at the same moment
+// cannot both be told they cleared the same claims, and a claim that arrives a moment later is simply a new claim.
+// "RETURNING" gives back one row for each claim this statement deleted, and nothing for a claim it did not.
+// No claim is read into the app: only how many were deleted. The owner may learn that number, never which gifts (rule 2).
+export async function clearClaims(db: D1Database, privateCode: string): Promise<number> {
+  const { results } = await db
+    .prepare(
+      `DELETE FROM claims
+       WHERE gift_id IN (SELECT gifts.id FROM gifts JOIN lists ON lists.id = gifts.list_id WHERE lists.private_code = ?)
+       RETURNING id`,
+    )
+    .bind(privateCode)
+    .all<{ id: number }>();
+  return results.length;
+}
+
 // How many gifts on the owner's list are claimed. Only a number comes back: this is all the owner
 // may learn (rule 2). It is a query of its own, so the owner's list of gifts never touches claims.
 export async function claimedCount(db: D1Database, privateCode: string): Promise<number> {

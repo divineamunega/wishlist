@@ -625,7 +625,12 @@ describe("the surprise is kept (rule 2)", () => {
       await claimGift(list.claimPaths[which]);
       const after = await manageView(list);
       expect(after.status).toBe(before.status);
-      expect(after.html, `gift ${which}`).toBe(before.html);
+      // Ticket 8's "Clear all claims" is off before the claim and a link after it. It follows the number of claims, which the
+      // owner may know; test/clear-and-delete.test.ts checks that it is the only difference. The rest must be identical.
+      const withoutControl = (html: string) => html.replace(/<p id="clear-claims">[\s\S]*?<\/p>/, "CLEAR");
+      expect(before.html).toContain('<p id="clear-claims"><button type="button" disabled>');
+      expect(after.html).toContain('<p id="clear-claims"><a href="/manage/PRIVATE/clear">');
+      expect(withoutControl(after.html), `gift ${which}`).toBe(withoutControl(before.html));
       expect(after.headers, `gift ${which}`).toEqual(before.headers);
     }
   });

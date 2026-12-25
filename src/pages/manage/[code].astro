@@ -57,6 +57,8 @@ const DONE = new Map([
   ["edited", "Your changes to the gift are saved."],
   ["removed", "The gift is off your list."],
   ["details", "Your changes are saved."],
+  ["cleared", "All claims are cleared. Every gift can be claimed again."],
+  ["nothingtoclear", "No gift was claimed, so there was nothing to clear. If you just cleared the claims, that worked, even if you pressed the button twice."],
 ]);
 const done = Astro.request.method === "POST" ? undefined : DONE.get(Astro.url.searchParams.get("done") ?? "");
 
@@ -119,6 +121,21 @@ const shareLink = new URL(`/share/${list?.shareCode}`, Astro.url).href;
       {hasFieldErrors && <p role="alert">Some details need fixing. The gift has not been added.</p>}
       {errors.full && <p role="alert">{errors.full}</p>}
       <GiftForm action={`/manage/${list.privateCode}`} values={values} errors={errors} submitLabel="Add this gift" />
+
+      <h2>Clear all claims</h2>
+      <p>Gives every gift back, so friends can claim them again. It wipes genuine claims too, so you are asked to confirm first.</p>
+      {/* Off when nothing is claimed. The number is all the owner may learn (rule 2), so this is the one place the page differs. */}
+      {
+        claimed > 0 ? (
+          <p id="clear-claims"><a href={`${privatePath}/clear`}>Clear all claims</a></p>
+        ) : (
+          <p id="clear-claims"><button type="button" disabled>Clear all claims</button> Nothing is claimed yet, so there is nothing to clear.</p>
+        )
+      }
+
+      <h2>Delete this list</h2>
+      <p>Deletes the list for good, with its gifts and every claim. You are asked to confirm first.</p>
+      <p><a href={`${privatePath}/delete`}>Delete this list</a></p>
     </Page>
   ) : (
     <ListGone />

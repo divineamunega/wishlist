@@ -289,6 +289,17 @@ export async function snapshot(response: Response, list: { privateCode: string; 
 
 // ---- Clearing claims and deleting the list (ticket 8) ----
 
+// Every <button> on a page, also those outside a form: a button that is "off" is one with `disabled`.
+export async function allButtons(html: string) {
+  const found: { type: string | null; disabled: boolean; text: string }[] = [];
+  const rewriter = new HTMLRewriter().on("button", {
+    element: (button) => void found.push({ type: button.getAttribute("type"), disabled: button.hasAttribute("disabled"), text: "" }),
+    text: (chunk) => void (found[found.length - 1].text += chunk.text),
+  });
+  await rewriter.transform(new Response(html)).text();
+  return found.map((button) => ({ ...button, text: button.text.replace(/\s+/g, " ").trim() }));
+}
+
 // Makes the list vanish at one exact moment: the instant the app is about to run the next SQL statement that matches.
 // The list (and with it its gifts and claims) is deleted first, then the statement runs, so the app finds nothing,
 // exactly as if the owner had pressed "delete" in another tab between the app's first look and its statement.

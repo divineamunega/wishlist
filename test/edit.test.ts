@@ -920,6 +920,10 @@ describe("the surprise is kept on the owner's pages (rule 2)", () => {
       if (which !== null) await claimGift(list.claimPaths[which]);
       const response = await get(list.privatePath);
       const answer = await snapshot(response, list);
+      // Ticket 8 added the "Clear all claims" button, which is off when nothing is claimed and a link when something is.
+      // That follows the number of claims, which the owner may know, so it is left out here. test/clear-and-delete.test.ts
+      // checks that it is the only difference, and that it is the same whichever gift is claimed.
+      answer.html = answer.html.replace(/<p id="clear-claims">[\s\S]*?<\/p>/, "CLEAR");
       views.push(JSON.stringify(answer).replace(/\d+ of \d+ gifts? claimed/, "N of M gifts claimed"));
     }
     // It is the page with the new links that is being compared, not an old page that has none.
