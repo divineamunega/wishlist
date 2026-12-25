@@ -1,0 +1,48 @@
+---
+import { env } from "cloudflare:workers";
+import Page from "../../layouts/Page.astro";
+import { findByPrivateCode, formatDate } from "../../lists";
+import { privateHeaders } from "../../privateHeaders";
+
+// Everything on this page is for the owner only, including the "no such list" answer.
+for (const [name, value] of Object.entries(privateHeaders)) Astro.response.headers.set(name, value);
+
+// Only the private code opens this page. The share code is looked up in a different column.
+const list = await findByPrivateCode(env.DB, Astro.params.code ?? "");
+if (!list) Astro.response.status = 404;
+
+const privateLink = new URL(`/manage/${list?.privateCode}`, Astro.url).href;
+const shareLink = new URL(`/share/${list?.shareCode}`, Astro.url).href;
+---
+
+{
+  list ? (
+    <Page title={`Manage ${list.firstName}'s ${list.event} wishlist`}>
+      <h1>{list.firstName}'s {list.event} wishlist</h1>
+      <p>{formatDate(list.eventDate)}</p>
+
+      <h2>Save your private link now</h2>
+      <p>
+        Send your private link to yourself on WhatsApp, and keep it secret. It is the only way back to this page, and anyone who has it can
+        change or delete your list. If you lose it, you cannot get it back.
+      </p>
+      <p>
+        <label for="private-link">Your private link (keep it secret)</label><br />
+        <input id="private-link" readonly value={privateLink} size="50" />
+      </p>
+
+      <h2>Share your list</h2>
+      <p>Send this share link to your friends. It does not open this page.</p>
+      <p>
+        <label for="share-link">Your share link</label><br />
+        <input id="share-link" readonly value={shareLink} size="50" />
+      </p>
+      <p><strong>Opening your share link will spoil the surprise.</strong></p>
+    </Page>
+  ) : (
+    <Page title="List not found">
+      <h1>This list no longer exists.</h1>
+      <p><a href="/">Make a new list</a></p>
+    </Page>
+  )
+}

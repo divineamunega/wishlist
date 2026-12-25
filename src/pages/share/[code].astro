@@ -1,0 +1,25 @@
+---
+import { env } from "cloudflare:workers";
+import Page from "../../layouts/Page.astro";
+import { findByShareCode, formatDate } from "../../lists";
+
+// Only the share code opens this page. Nothing on it, in the HTML or in the headers,
+// uses the private code, so the page cannot give it away.
+const list = await findByShareCode(env.DB, Astro.params.code ?? "");
+if (!list) Astro.response.status = 404;
+---
+
+{
+  list ? (
+    <Page title={`${list.firstName}'s ${list.event} wishlist`}>
+      <h1>{list.firstName}'s {list.event} wishlist</h1>
+      <p>{formatDate(list.eventDate)}</p>
+      <p>No gifts have been added yet. Check back soon.</p>
+    </Page>
+  ) : (
+    <Page title="List not found">
+      <h1>This list no longer exists.</h1>
+      <p><a href="/">Make a new list</a></p>
+    </Page>
+  )
+}

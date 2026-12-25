@@ -1,23 +1,59 @@
 ---
 import { env } from "cloudflare:workers";
-import { now } from "../clock";
+import { now, todayInNigeria } from "../clock";
+import Page from "../layouts/Page.astro";
+import { checkValues, createList, readValues } from "../lists";
+import { privateHeaders } from "../privateHeaders";
 
-// One trivial database read. Nothing from it is shown on the page.
-await env.DB.prepare("SELECT value FROM app_meta WHERE key = 'schema_version'").first();
+let values = { first_name: "", event: "", event_date: "" };
+let errors: ReturnType<typeof checkValues> = {};
+
+// The form posts back to this same page. Astro has already refused forms sent from other
+// websites (see `security.checkOrigin` in astro.config.mjs) before this code runs.
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData().catch(() => null);
+  values = readValues(form);
+  errors = checkValues(values, todayInNigeria());
+
+  if (Object.keys(errors).length === 0) {
+    const privateCode = await createList(env.DB, values);
+    // 303 sends the browser to the manage page with a plain GET, so reloading it never sends the form twice.
+    return new Response(null, { status: 303, headers: { Location: `/manage/${privateCode}`, ...privateHeaders } });
+  }
+  Astro.response.status = 400;
+}
 
 const year = now().getUTCFullYear();
+const hasErrors = Object.keys(errors).length > 0;
 ---
 
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Wishlist</title>
-  </head>
-  <body>
-    <h1>Wishlist</h1>
-    <p>Make a list of gifts you would like, share one link, and let your friends claim them.</p>
-    <footer>&copy; {year}</footer>
-  </body>
-</html>
+<Page title="Wishlist">
+  <h1>Wishlist</h1>
+  <p>Make a list of gifts you would like, share one link, and let your friends claim them.</p>
+
+  <h2>Make your list</h2>
+  {hasErrors && <p role="alert">Some details need fixing. Nothing has been saved yet.</p>}
+  <form method="post" action="/">
+    <p>
+      <label for="first_name">Your first name</label><br />
+      <input id="first_name" name="first_name" value={values.first_name} required aria-invalid={errors.first_name ? "true" : undefined} aria-describedby={errors.first_name ? "first_name-error" : undefined} />
+    </p>
+    {errors.first_name && <p id="first_name-error">{errors.first_name}</p>}
+
+    <p>
+      <label for="event">The event, such as birthday or wedding</label><br />
+      <input id="event" name="event" value={values.event} required aria-invalid={errors.event ? "true" : undefined} aria-describedby={errors.event ? "event-error" : undefined} />
+    </p>
+    {errors.event && <p id="event-error">{errors.event}</p>}
+
+    <p>
+      <label for="event_date">The date of the event</label><br />
+      <input id="event_date" name="event_date" type="date" min={todayInNigeria()} value={values.event_date} required aria-invalid={errors.event_date ? "true" : undefined} aria-describedby={errors.event_date ? "event_date-error" : undefined} />
+    </p>
+    {errors.event_date && <p id="event_date-error">{errors.event_date}</p>}
+
+    <button type="submit">Make my list</button>
+  </form>
+
+  <footer>&copy; {year}</footer>
+</Page>
