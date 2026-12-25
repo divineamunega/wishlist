@@ -4,6 +4,55 @@ An honest record of building this app: each step or prompt, each error and its f
 
 Entries are in the order they happened. Tags: **Step**, **Error**, **Confusing**.
 
+## Ticket 4: add gifts and see them on the share page
+
+- **Step.** The brief to the AI (paraphrased): build GitHub issue 4 from the two specs. The owner adds gifts (a name, and optionally a price, a shop link and a note) on the manage page, at most 50 a list, and friends see them on the share page in the order they were added. Tests first, as web requests. No claims, editing or removing yet.
+- **Step.** Wrote 92 new tests before any app code. First run: 83 failed and 9 passed. The 9 pass for the wrong reason: they check that something is refused (a share code in the manage address, a form from another website, a friend's page with no form), and an app with no gift feature refuses everything. A refusal test proves nothing until you break the real check on purpose and watch it go red, so that came last (see "Breaking it on purpose").
+- **Step.** Third database migration, `0003_create_gifts.sql`. It only adds a table, so the code that is live now keeps working while the change goes in. Choices a beginner would not guess:
+  - The gift number is `AUTOINCREMENT`. Plain SQLite can hand out the number of a removed gift again. Gifts are shown in number order, and claims (a later ticket) will point at a gift by its number, so a number must never come to mean a different gift.
+  - The list owns its gifts with `ON DELETE CASCADE`, so deleting a list (a later ticket) takes its gifts with it.
+  - Whether a gift is claimed is not a column here. Claims will get their own table, so the query that feeds the manage page cannot pick them up by accident (rule 2).
+  - The price and link rules are repeated as `CHECK`s in the table. The app checks first and explains; the database is the last line of defence.
+- **Step.** The 50-gift limit lives inside one SQL statement: `INSERT ... SELECT ... WHERE (SELECT COUNT(*) ...) < 50`. Counting first and inserting afterwards looks the same, but two gifts arriving at the same moment can both count 49 and both be saved. A single statement is finished before the next one starts, so one of the two sees 50. Checked by sending two gifts at once at 49, and ten at once at 45 (exactly five must win). The same statement finds the list by its private code, so a gift cannot be added without it.
+- **Step.** Decisions on odd prices (all tested):
+  - Digits, with commas allowed only as thousands separators: `25,000` and `25000` are the same, but `2,5000`, `1,,000`, `,500` and `25,` are refused, because nobody can tell what was meant.
+  - A `₦` in front is accepted, since that is how prices are shown and people copy it. `25000₦`, `N5000` and `5000 naira` are refused.
+  - Decimals (`12.50`, `25000.`), signs (`-5`, `+5`), exponents (`1e5`), hex (`0x10`), spaces inside (`25 000`) and digits from other scripts are refused with one message. `25.000` is refused too: to a Nigerian reader a dot is a decimal point.
+  - Leading zeros are ignored: `007` is ₦7. Zero is refused, like everything under ₦1 or over ₦100,000,000, each with its own message.
+  - Why so many cases: JavaScript's own `Number()` reads `1e5` as 100000 and `0x10` as 16 and `" "` as 0. The rule is checked on the typed text first, and `Number()` is only used on text that is already known to be plain digits.
+- **Step.** Decisions on shop links (all tested): it must start with `http://` or `https://` (any capitals) and have a host. `javascript:`, `data:`, `file:`, `mailto:`, `//shop`, `shop.example`, `https://`, `https:///x`, `https://.`, a port out of range and backslashes are refused. A name and password in front (`https://shop.example@evil.example`) is refused, because that is a classic way to disguise where a link goes. Any space or invisible character anywhere inside is refused, with its own message: browsers quietly delete tabs and line breaks from links, so `java<tab>script:` could pass a naive check and still run. Links are shown as typed, with `rel="noopener noreferrer"`, so a shop is not told which page (possibly a private one) the link was on.
+- **Step.** A form posted to a share address returns 405 ("method not allowed") and changes nothing. A post to an unknown code returns the usual "This list no longer exists." with 404.
+- **Step.** Reused the helpers from ticket 3 for counting characters and finding invisible text, by exporting them from `src/lists.ts` instead of copying them.
+- **Error.** First full run: 4 failures, all mistakes in my tests, none in the app.
+  - The test tool reports an attribute as it was written in the HTML, so `&` arrives as `&amp;` and `"` as `&quot;`. The test now turns them back before comparing.
+  - Two "link has a space in it" cases put a non-breaking space and an ideographic space at the end. Spaces at the ends are trimmed on purpose, so those links were correctly accepted. Moved the spaces to the inside.
+  - The "a few characters hide a huge amount of text" test used 5,000 hidden parts. The cap is 20 times the limit, so for a note (limit 300) it is 6,000 and 5,000 was still counted by what a person sees. The test now works out the cap from the limit.
+- **Confusing.** While breaking the code on purpose, the run reported `Tests 139 passed (163)` and `1 error`, with no failed test named. Cause: my test helper labels a failure with the first 100 characters of what was typed, cutting through the middle of an emoji. Half an emoji is not valid text, and the test tool crashed while sending it. A tool that crashes while reporting a failure hides the failure. Fix: cut by whole characters.
+- **Confusing.** A few `FAIL` lines print the typed text in full, and a gift name made of 101 emoji is a wall of emoji. Keep labels short.
+
+### Breaking it on purpose
+
+Changed the code one way at a time, ran `npm test`, and checked that something went red before putting it back:
+
+- limit of 51 gifts instead of 50 (4 tests failed)
+- counting first, then inserting, instead of one statement (2 failed: the two tests that send gifts at the same moment)
+- the link check letting any scheme through, `javascript:` included (1 failed)
+- the hidden-character check on links removed (1 failed); a name and password allowed in links (1 failed)
+- friends, then the owner, seeing the newest gift first (2 failed each)
+- the link losing its `rel` (16 failed)
+- the price check replaced by "whatever `Number()` accepts" (4 failed); decimals allowed (3 failed); the lowest price changed to 0 (1 failed); the highest price one too high (2 failed)
+- the gift name limit 101, the note limit 301, the shop link limit 501 (2, 3 and 2 failed)
+- the cross-site check turned off (7 failed)
+- a note shown as raw HTML (1 failed)
+- a gift added without needing the private code (3 failed)
+- the share page treating a posted form like a page view (1 failed)
+- an empty shop link stored as empty text instead of nothing (43 failed, from the database's own `CHECK`)
+
+### Not checked
+
+- Not tried in a real browser or on a real phone: the tests read the HTML the server sends. The price box uses the number keypad on phones (`inputmode="numeric"`), which has no comma key; commas are optional.
+- Rule 2 (the manage page never shows which gifts are claimed) has nothing to test yet, because there are no claims. It is protected by shape: the owner's gift type has no claimed field, and the owner's query never touches claims.
+
 ## Ticket 3: create a list and open its two links
 
 - **Step.** The brief to the AI (paraphrased): build GitHub issue 3 from the two specs. An owner types a first name, an event and a date, and lands on a manage page that shows a share link and a private link. The share link opens a friend's view of the empty list. Write each test first and watch it fail. Nothing else: no gifts, claims, editing or design.
