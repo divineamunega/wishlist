@@ -1,4 +1,4 @@
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { vi } from "vitest";
 
 const site = "https://example.com";
@@ -44,6 +44,9 @@ export async function createList(fields: Partial<typeof validList> = {}) {
   const shareCode = /\/share\/([A-Za-z0-9_-]+)/.exec(manageHtml)![1];
   return { privatePath, privateCode, shareCode, sharePath: `/share/${shareCode}`, manageHtml };
 }
+
+// Nothing a page can show proves that no list was saved, so tests for that read the database.
+export const listCount = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM lists").first<{ n: number }>())!.n;
 
 // How many elements with these tag names does the HTML really contain, the way a browser reads it?
 // Text typed by the owner must never add any: it has to stay text.

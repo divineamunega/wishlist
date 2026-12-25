@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { countElements, createList, get, post, setClock, TEST_NOW, validList } from "./helpers";
+import { countElements, createList, get, listCount, post, setClock, TEST_NOW, validList } from "./helpers";
 
 beforeEach(() => setClock(TEST_NOW));
 afterEach(() => vi.restoreAllMocks());
@@ -104,7 +104,7 @@ describe("a link that goes nowhere (rule 8)", () => {
 });
 
 describe("private pages (builder notes)", () => {
-  const privateHeaders = { "referrer-policy": "no-referrer", "x-robots-tag": "noindex", "cache-control": "no-store" };
+  const privateHeaders = { "referrer-policy": "same-origin", "x-robots-tag": "noindex", "cache-control": "no-store" };
 
   it("send the privacy headers on the manage page", async () => {
     const { privatePath } = await createList();
@@ -116,7 +116,10 @@ describe("private pages (builder notes)", () => {
 
   it("send the privacy headers on the redirect that carries the private link", async () => {
     const response = await post("/", validList);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.status).toBe(303);
+    for (const [name, value] of Object.entries(privateHeaders)) {
+      expect(response.headers.get(name), name).toBe(value);
+    }
   });
 
   it("send the privacy headers on a manage link that goes nowhere", async () => {
@@ -124,6 +127,23 @@ describe("private pages (builder notes)", () => {
     for (const [name, value] of Object.entries(privateHeaders)) {
       expect(response.headers.get(name), name).toBe(value);
     }
+  });
+
+  it("explain themselves when the database breaks, keep the privacy headers, and log no private code", async () => {
+    const logs = (["log", "info", "warn", "error", "debug"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+    const { privateCode, privatePath, sharePath } = await createList();
+    await env.DB.prepare("DROP TABLE lists").run();
+    for (const response of [await get(privatePath), await get(sharePath), await post("/", validList)]) {
+      expect(response.status).toBe(500);
+      const html = await response.text();
+      expect(html).toContain("Something went wrong.");
+      expect(html).not.toContain("SQLITE");
+      expect(html).not.toContain(privateCode);
+      for (const [name, value] of Object.entries(privateHeaders)) {
+        expect(response.headers.get(name), name).toBe(value);
+      }
+    }
+    expect(logs.flatMap((spy) => spy.mock.calls.flat().map(String)).join("\n")).not.toContain(privateCode);
   });
 
   it("set no cookies", async () => {
@@ -162,9 +182,6 @@ describe("what the owner types is shown as text and never run", () => {
 });
 
 describe("forms from other websites (builder notes)", () => {
-  // Nothing a page can show proves that no list was saved, so this one test reads the database.
-  const listCount = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM lists").first<{ n: number }>())!.n;
-
   it("refuses a form sent from another website, and saves nothing", async () => {
     const response = await post("/", validList, { origin: "https://evil.example", "sec-fetch-site": "cross-site" });
     expect(response.status).toBe(403);
@@ -188,6 +205,19 @@ describe("forms from other websites (builder notes)", () => {
   it("refuses a look-alike address", async () => {
     const response = await post("/", validList, { origin: "https://example.com.evil.example", "sec-fetch-site": "" });
     expect(response.status).toBe(403);
+  });
+
+  it("refuses a form from another website that hides where it came from (Origin: null)", async () => {
+    for (const site of ["cross-site", ""]) {
+      const response = await post("/", validList, { origin: "null", "sec-fetch-site": site });
+      expect(response.status, site).toBe(403);
+    }
+    expect(await listCount()).toBe(0);
+  });
+
+  it("accepts the form from an older phone, which sends Origin but not Sec-Fetch-Site", async () => {
+    const response = await post("/", validList, { "sec-fetch-site": "" });
+    expect(response.status).toBe(303);
   });
 
   it("accepts the form from this site, even from a page that hides where it came from (Origin: null)", async () => {

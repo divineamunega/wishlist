@@ -3,7 +3,10 @@ export const LIMITS = { first_name: 50, event: 80 };
 export type Values = { first_name: string; event: string; event_date: string };
 export type Errors = Partial<Record<keyof Values, string>>;
 
-export type List = { firstName: string; event: string; eventDate: string; shareCode: string; privateCode: string };
+// What a friend may see. It has no private code, so the share page cannot give it away.
+export type SharedList = { firstName: string; event: string; eventDate: string; shareCode: string };
+// What the owner sees.
+export type List = SharedList & { privateCode: string };
 
 // A secret code for a link: 16 random bytes (128 bits) from the secure random number
 // generator, written with letters, digits, "-" and "_" so it is safe inside a link.
@@ -16,11 +19,23 @@ export function newCode(): string {
     .replace(/=+$/, "");
 }
 
+// Matches any character a person can see. Some characters look like nothing at all, such as the
+// "blank message" characters people paste into WhatsApp, so text made only of those is empty.
+const visible = /[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u;
+
+// Counts characters the way a person does: 👋🏽 and 🇳🇬 are one each, though computers store them as
+// several parts. Far too many parts for the limit are counted one by one, so nobody can hide a
+// huge amount of text inside a few "characters".
+const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+function countCharacters(text: string, limit: number): number {
+  return text.length > limit * 20 ? text.length : [...segmenter.segment(text)].length;
+}
+
 // Reads the create form. Spaces around a value are dropped, so spaces alone count as nothing.
 export function readValues(form: FormData | null): Values {
   const read = (name: keyof Values) => {
     const value = form?.get(name);
-    return typeof value === "string" ? value.trim() : "";
+    return typeof value === "string" && visible.test(value) ? value.trim() : "";
   };
   return { first_name: read("first_name"), event: read("event"), event_date: read("event_date") };
 }
@@ -29,19 +44,19 @@ export function readValues(form: FormData | null): Values {
 export function checkValues(values: Values, today: string): Errors {
   const errors: Errors = {};
 
-  // Counting with [...text] counts each emoji as one character, as the owner sees it.
-  const length = (text: string) => [...text].length;
+  const nameLength = countCharacters(values.first_name, LIMITS.first_name);
+  const eventLength = countCharacters(values.event, LIMITS.event);
 
   if (!values.first_name) {
     errors.first_name = "Enter your first name.";
-  } else if (length(values.first_name) > LIMITS.first_name) {
-    errors.first_name = `Your first name must be ${LIMITS.first_name} characters or fewer. Yours is ${length(values.first_name)}.`;
+  } else if (nameLength > LIMITS.first_name) {
+    errors.first_name = `Your first name must be ${LIMITS.first_name} characters or fewer. Yours is ${nameLength}.`;
   }
 
   if (!values.event) {
     errors.event = "Enter the event, for example birthday or wedding.";
-  } else if (length(values.event) > LIMITS.event) {
-    errors.event = `Your event must be ${LIMITS.event} characters or fewer. Yours is ${length(values.event)}.`;
+  } else if (eventLength > LIMITS.event) {
+    errors.event = `Your event must be ${LIMITS.event} characters or fewer. Yours is ${eventLength}.`;
   }
 
   if (!values.event_date) {
@@ -79,13 +94,13 @@ export async function createList(db: D1Database, values: Values): Promise<string
   return privateCode;
 }
 
-const columns = "share_code AS shareCode, private_code AS privateCode, first_name AS firstName, event, event_date AS eventDate";
+const sharedColumns = "share_code AS shareCode, first_name AS firstName, event, event_date AS eventDate";
 
 // Each link kind looks in its own column, so a share code never opens the manage page.
 export function findByPrivateCode(db: D1Database, code: string): Promise<List | null> {
-  return db.prepare(`SELECT ${columns} FROM lists WHERE private_code = ?`).bind(code).first<List>();
+  return db.prepare(`SELECT ${sharedColumns}, private_code AS privateCode FROM lists WHERE private_code = ?`).bind(code).first<List>();
 }
 
-export function findByShareCode(db: D1Database, code: string): Promise<List | null> {
-  return db.prepare(`SELECT ${columns} FROM lists WHERE share_code = ?`).bind(code).first<List>();
+export function findByShareCode(db: D1Database, code: string): Promise<SharedList | null> {
+  return db.prepare(`SELECT ${sharedColumns} FROM lists WHERE share_code = ?`).bind(code).first<SharedList>();
 }

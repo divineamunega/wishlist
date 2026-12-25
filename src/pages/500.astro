@@ -1,0 +1,13 @@
+---
+import Page from "../layouts/Page.astro";
+import { privateHeaders } from "../privateHeaders";
+
+// Shown when something breaks, such as the database not answering. The address may be a
+// private link, so this page gets the same protection as the manage page.
+for (const [name, value] of Object.entries(privateHeaders)) Astro.response.headers.set(name, value);
+---
+
+<Page title="Something went wrong">
+  <h1>Something went wrong.</h1>
+  <p>This is our fault, not yours. Wait a minute, then go back and try again.</p>
+</Page>

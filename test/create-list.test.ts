@@ -7,7 +7,9 @@ describe("the create page", () => {
   it("is the home page, with a form that posts to itself and asks for the three details", async () => {
     const html = await (await get("/")).text();
     expect(html).toContain("<h1>Wishlist</h1>");
-    expect(html).toMatch(/<form[^>]*method="post"/);
+    const form = /<form[^>]*>/.exec(html)![0];
+    expect(form).toContain('method="post"');
+    expect(form).toContain('action="/"');
     for (const field of ["first_name", "event", "event_date"]) {
       expect(html).toContain(`name="${field}"`);
     }

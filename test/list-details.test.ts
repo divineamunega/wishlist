@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { countElements, createList, get, post, postRaw, setClock, TEST_NOW, validList } from "./helpers";
+import { countElements, createList, get, listCount, post, postRaw, setClock, TEST_NOW, validList } from "./helpers";
 
 beforeEach(() => setClock(TEST_NOW));
 
@@ -24,8 +24,9 @@ describe("first name and event (rule 9)", () => {
         expect(await refused(rest)).toContain(missing);
       });
 
-      it("is refused when empty or only spaces, tabs, new lines or non-breaking spaces", async () => {
-        for (const blank of ["", "   ", "\t\n ", "\u00a0\u00a0"]) {
+      it("is refused when empty or only characters nobody can see", async () => {
+        // Spaces, tabs, new lines, then the invisible characters people paste to send "blank" messages.
+        for (const blank of ["", "   ", "\t\n ", "\u00a0\u00a0", "\u200b", "\u2800", "\u3164 \u3164", "\u200d\ufe0f"]) {
           expect(await refused({ ...validList, [field]: blank })).toContain(missing);
         }
       });
@@ -42,9 +43,16 @@ describe("first name and event (rule 9)", () => {
         expect(await refused({ ...validList, [field]: "a".repeat(limit + 1) })).toContain(tooLong);
       });
 
-      it("counts an emoji as one character", async () => {
-        await createList({ [field]: "🎁".repeat(limit) });
-        expect(await refused({ ...validList, [field]: "🎁".repeat(limit + 1) })).toContain(tooLong);
+      it("counts what a person sees as one character, even when it is stored as several parts", async () => {
+        for (const one of ["🎁", "👋🏽", "🇳🇬", "👨‍👩‍👧‍👦", "e\u0323\u0301"]) {
+          const { manageHtml } = await createList({ [field]: one.repeat(limit) });
+          expect(manageHtml).toContain(one.repeat(limit));
+          expect(await refused({ ...validList, [field]: one.repeat(limit + 1) }), one).toContain(tooLong);
+        }
+      });
+
+      it("is refused when a few characters hide a huge amount of text", async () => {
+        expect(await refused({ ...validList, [field]: "e" + "\u0301".repeat(5000) })).toContain("characters or fewer. Yours is 5001.");
       });
     });
   }
@@ -139,11 +147,11 @@ describe("a refused form", () => {
   it("gives back what the owner typed, so they only fix the mistake", async () => {
     const html = await refused({ first_name: "Ada", event: "Ada's big day", event_date: "2031-02-30" });
     expect(html).toContain('value="Ada"');
-    expect(html).toContain("big day");
+    expect(html).toContain(`value="Ada's big day"`);
     expect(html).toContain('value="2031-02-30"');
   });
 
-  it("gives back text that is too long, untrimmed and unshortened", async () => {
+  it("gives back text that is too long, without cutting it short", async () => {
     const long = "a".repeat(51);
     expect(await refused({ ...validList, first_name: long })).toContain(`value="${long}"`);
   });
@@ -155,9 +163,11 @@ describe("a refused form", () => {
     expect(await countElements(html, ["img", "script"])).toBe(0);
   });
 
-  it("shows no list for a refused form: the next good form still works", async () => {
+  it("saves nothing, and the next good form still works", async () => {
     await refused({ ...validList, first_name: "" });
+    expect(await listCount()).toBe(0);
     await createList();
+    expect(await listCount()).toBe(1);
   });
 
   it("is also refused when the form is empty", async () => {

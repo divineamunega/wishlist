@@ -21,7 +21,7 @@ npm, TypeScript, Astro with `@astrojs/cloudflare`, Cloudflare Workers, and Cloud
 
 Tests send real HTTP requests to the built app (`exports.default.fetch(...)` in `test/*.test.ts`), running in Cloudflare's own runtime (`workerd`) with settings from `cloudflare.config.ts` and a local D1 database. `test/setup.ts` empties that database and applies every migration before each test. They never import app modules directly, so they still pass after a rewrite.
 
-The server's clock is read in one place, `src/clock.ts`, and only from the server itself, never from the request. Tests set it with `vi.useFakeTimers({ now })`, which works because the tests and the app share one runtime. Don't add any way for a request to set the time.
+The server's clock is read in one place, `src/clock.ts`, and only from the server itself, never from the request. Tests set it with `setClock` from `test/helpers.ts`, which works because the tests and the app share one runtime. Don't add any way for a request to set the time.
 
 ## Shipping
 
