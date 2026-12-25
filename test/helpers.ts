@@ -1,5 +1,5 @@
 import { env, exports } from "cloudflare:workers";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 
 const site = "https://example.com";
 
@@ -55,4 +55,36 @@ export async function countElements(html: string, tags: string[]) {
   const rewriter = new HTMLRewriter().on(tags.join(","), { element: () => void count++ });
   await rewriter.transform(new Response(html)).text();
   return count;
+}
+
+// Nothing a page can show proves that no gift was saved, so tests for that read the database.
+export const giftCount = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM gifts").first<{ n: number }>())!.n;
+
+// The details of a gift that are always filled in. Tests change the one thing they care about.
+export const validGift = { name: "Blender" };
+
+// Adds a gift through the form on the manage page, and checks that it worked.
+export async function addGift(privatePath: string, fields: Record<string, string> = validGift) {
+  const response = await post(privatePath, fields);
+  if (response.status !== 303) throw new Error(`Expected a redirect, got ${response.status}`);
+}
+
+// Every link in the HTML, as a browser reads it: where it goes and what its rel says.
+export async function anchors(html: string) {
+  const found: { href: string | null; rel: string | null }[] = [];
+  const rewriter = new HTMLRewriter().on("a", { element: (a) => void found.push({ href: a.getAttribute("href"), rel: a.getAttribute("rel") }) });
+  await rewriter.transform(new Response(html)).text();
+  return found;
+}
+
+// The positions of several pieces of text in the HTML, to check what comes first.
+export const positions = (html: string, texts: string[]) => texts.map((text) => html.indexOf(text));
+
+// A refused gift form comes back with status 400, the messages, and what the owner typed.
+export async function refusedGift(privatePath: string, fields: Record<string, string>) {
+  const response = await post(privatePath, fields);
+  // The label names the form that was sent, so a failure says which one was wrongly accepted.
+  expect(response.status, JSON.stringify(fields).slice(0, 100)).toBe(400);
+  expect(response.headers.get("location")).toBeNull();
+  return response.text();
 }
