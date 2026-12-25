@@ -458,14 +458,18 @@ describe("the page after cancelling", () => {
     }
   });
 
-  it("has a title that names neither the gift nor the owner", async () => {
-    const { sharePath } = await withClaim(["Blender"]);
-    const [blender] = await giftIds();
-    const response = await get(resultPath(sharePath, blender));
-    expect(response.status, "a real result page, not a 404").toBe(200);
-    const html = await response.text();
-    const head = /<head>[\s\S]*<\/head>/.exec(html)![0];
-    for (const name of ["Blender", "Ada", "birthday"]) expect(head, name).not.toContain(name);
+  it("has a title and head that name neither the gift nor the owner, whether the gift is claimed or available", async () => {
+    const { sharePath } = await withClaim(["Blender", "Kettle"]);
+    const [blender, kettle] = await giftIds(); // Blender is claimed, Kettle is available
+    for (const [gift, name] of [[blender, "Blender"], [kettle, "Kettle"]] as const) {
+      const response = await get(resultPath(sharePath, gift));
+      expect(response.status, "a real result page, not a 404").toBe(200);
+      const html = await response.text();
+      expect(visibleText(html), "the gift is named in the page itself").toContain(name);
+      const head = /<head>[\s\S]*<\/head>/.exec(html)![0];
+      for (const word of ["Blender", "Kettle", "Ada", "birthday"]) expect(head, `${name}: ${word}`).not.toContain(word);
+      expect(head).not.toMatch(/<meta[^>]+(description|og:)/);
+    }
   });
 
   it("says 404 for a gift that is gone, a gift on another list, an unknown list and a gift number that is not one", async () => {
