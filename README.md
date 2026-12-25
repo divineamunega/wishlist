@@ -1,5 +1,25 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# wishlist
+# Wishlist
 
-Created in [T3 Code](https://t3.codes).
+A web page where someone lists gifts they'd like, shares one link, and friends claim gifts so nobody buys the same one twice. It is the practice app for "Ship with AI", a short course for people who have never coded.
+
+It is still being built. Right now you can make a list and open its two links. Try it at https://wishlist.divinne.workers.dev.
+
+## Run it on your laptop
+
+You need Node 24.
+
+```
+npm install
+npm run db:local
+npm run dev
+```
+
+Run the tests with `npm test`.
+
+`docs/build-log.md` is an honest record of how it was built with AI, including what went wrong.
+
+## Licence
+
+MIT: you can use, change and share this code, as long as you keep the licence note. See `LICENSE`.
