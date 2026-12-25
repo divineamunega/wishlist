@@ -29,8 +29,10 @@ const list = await findByShareCode(env.DB, shareCode);
 //   and a gift on another list all get the same answer, so nobody can use it to learn about other lists.
 //   410 (gone for good) would claim to know the gift once existed, which we cannot say.
 // - "taken" is 409 (conflict): the gift exists but someone else got there first.
+// - "alreadyClaimed" is also 409, for opening the confirmation page of a claimed gift. The friend may have
+//   claimed it themselves a moment ago and pressed Back, so its words are true for them as well.
 // - "badForm" is 400 (bad request): the form was not one our confirmation page makes.
-let problem: "listGone" | "gone" | "taken" | "badForm" | null = null;
+let problem: "listGone" | "gone" | "taken" | "alreadyClaimed" | "badForm" | null = null;
 let giftName = "";
 
 if (!list) {
@@ -50,24 +52,25 @@ if (!list) {
 } else {
   const gift = await giftToClaim(env.DB, list.shareCode, giftId);
   if (!gift) problem = "gone";
-  else if (gift.claimed) problem = "taken";
+  else if (gift.claimed) problem = "alreadyClaimed";
   else giftName = gift.name;
 }
 
 if (problem === "gone" || problem === "listGone") Astro.response.status = 404;
-if (problem === "taken") Astro.response.status = 409;
+if (problem === "taken" || problem === "alreadyClaimed") Astro.response.status = 409;
 if (problem === "badForm") Astro.response.status = 400;
 
-const messages = { listGone: "This list no longer exists.", gone: MESSAGES.gone, taken: MESSAGES.taken, badForm: MESSAGES.badForm };
-const shareLink = `/share/${shareCode}`;
+const messages = { listGone: "This list no longer exists.", gone: MESSAGES.gone, taken: MESSAGES.taken, alreadyClaimed: MESSAGES.alreadyClaimed, badForm: MESSAGES.badForm };
+const shareLink = `/share/${list?.shareCode}`;
 // Made fresh each time the page is shown, and only when there is a form to put it in.
 const code = problem ? "" : newCode();
 ---
 
 {
   problem ? (
-    <Page title="Gift not claimed">
+    <Page title={problem === "listGone" ? "List not found" : problem === "alreadyClaimed" ? "Already claimed" : "Gift not claimed"}>
       <h1>{messages[problem]}</h1>
+      {problem === "alreadyClaimed" && <p>If you just claimed it, you're all set. If not, pick another gift.</p>}
       {problem === "listGone" ? <p><a href="/">Make a new list</a></p> : <p><a href={shareLink}>Back to the list</a></p>}
     </Page>
   ) : (

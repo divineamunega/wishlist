@@ -12,7 +12,7 @@ npm, TypeScript, Astro with `@astrojs/cloudflare`, Cloudflare Workers, and Cloud
 
 - `npm run db:local`: apply the migrations to the local database. Run it once, and again after adding a migration. Without it, `npm run dev` shows an error page.
 - `npm run dev`: run the app locally with a local database.
-- `npm test`: build the app, then run the tests against the built app. Takes about 10 seconds. This is the fast test that gates every deploy.
+- `npm test`: build the app, then run the tests against the built app. Takes about 20 seconds. This is the fast test that gates every deploy.
 - `npm run build`: build only.
 - `npm run deploy`: for Cloudflare's build machine only; it refuses to run anywhere else. It applies the database migrations to the live database, then deploys the build that was just tested.
 - New database change: add the next numbered file to `migrations/` (for example `0002_create_lists.sql`). Never edit a migration that has already shipped. The live database changes just before the new code goes live, and undoing a commit doesn't undo a migration, so every migration must also work with the code that is live now: add things first, and remove old ones only in a later change.

@@ -4,6 +4,7 @@
 export const MESSAGES = {
   taken: "Someone just claimed this. Pick another gift.",
   gone: "This gift is no longer on the list.",
+  alreadyClaimed: "This gift is already claimed.",
   badForm: "Something went wrong with that claim. Go back to the list and try again.",
   claimGone: "This claim no longer exists.",
 };
@@ -28,8 +29,9 @@ export function readClaimCode(form: FormData | null): string | null {
 // - "claimed": this friend has the gift. It is also the answer when the very same form arrives twice.
 // - "taken": the gift is claimed, and not with this code.
 // - "gone": no such gift on this list.
-// - "codeUsed": the gift is free, but this code already belongs to another claim.
-export type ClaimResult = "claimed" | "taken" | "gone" | "codeUsed";
+// - "tryAgain": nothing was saved, yet the gift is free. Either this code already belongs to another
+//   claim, or the gift was claimed and then freed again in the same instant.
+export type ClaimResult = "claimed" | "taken" | "gone" | "tryAgain";
 
 // Claims a gift for the list with this share code. The database decides who wins.
 //
@@ -62,7 +64,7 @@ export async function claimGift(db: D1Database, shareCode: string, giftId: numbe
     .bind(code, giftId, shareCode)
     .first<{ claimed: number; yours: number | null }>();
   if (!gift) return "gone";
-  if (!gift.claimed) return "codeUsed";
+  if (!gift.claimed) return "tryAgain";
   // The same form again (a double tap or a reload) is the success it already was.
   return gift.yours ? "claimed" : "taken";
 }

@@ -20,5 +20,11 @@ export default defineConfig({
       },
     })),
   ],
-  test: { setupFiles: ["./test/setup.ts"] },
+  test: {
+    setupFiles: ["./test/setup.ts"],
+    // Starting Cloudflare's runtime takes seconds, so the test files share it instead of each
+    // starting their own. test/setup.ts empties the database and puts back anything a test
+    // replaced, so tests still can't affect each other.
+    isolate: false,
+  },
 });

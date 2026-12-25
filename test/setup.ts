@@ -9,7 +9,9 @@ beforeEach(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
 });
 
-// Put the real clock back after any test that moved it.
+// Put the real clock back after any test that moved it, and the real functions back after any
+// test that replaced one.
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });

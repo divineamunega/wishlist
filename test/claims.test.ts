@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   claimCount,
   claimGift,
@@ -18,7 +18,6 @@ import {
 } from "./helpers";
 
 beforeEach(() => setClock(TEST_NOW));
-afterEach(() => vi.restoreAllMocks());
 
 const privateHeaders = { "referrer-policy": "same-origin", "x-robots-tag": "noindex", "cache-control": "no-store" };
 const taken = "Someone just claimed this. Pick another gift.";
@@ -136,7 +135,9 @@ describe("opening the confirmation page (a GET)", () => {
     const { sharePath, claimPaths } = await listWithGifts(["Blender", "Kettle"]);
     for (let i = 0; i < 3; i++) {
       await get(claimPaths[0]);
-      await get(claimPaths[1], { method: "HEAD" });
+      const head = await get(claimPaths[1], { method: "HEAD" });
+      expect(head.status).toBe(200);
+      expectPrivateHeaders(head);
       await get(sharePath);
     }
     expect(await claimCount()).toBe(0);
@@ -150,13 +151,15 @@ describe("opening the confirmation page (a GET)", () => {
     expect(await claimCount()).toBe(0);
   });
 
-  it("tells the friend when the gift is already claimed, with a 409 and a way back", async () => {
+  it("says the gift is already claimed, in words that also fit the friend who just claimed it and pressed Back", async () => {
     const { sharePath, claimPaths } = await listWithGifts(["Blender"]);
     await claimGift(claimPaths[0]);
     const response = await get(claimPaths[0]);
     expect(response.status).toBe(409);
     const html = await response.text();
-    expect(html).toContain(taken);
+    expect(html).toContain("This gift is already claimed.");
+    expect(html).toContain("If you just claimed it, you're all set. If not, pick another gift.");
+    expect(html).not.toContain("Someone just claimed this");
     expect(html).toContain(`href="${sharePath}"`);
     expect(await countElements(html, ["form", "button"])).toBe(0);
   });
@@ -187,12 +190,11 @@ describe("opening the confirmation page (a GET)", () => {
   it("says the list no longer exists for an unknown share code, with a 404", async () => {
     const { claimPaths } = await listWithGifts(["Blender"]);
     const id = claimPaths[0].split("/").pop();
-    for (const code of ["unknown", "A".repeat(22), "../x"]) {
+    for (const code of ["unknown", "A".repeat(22), "..%2Fx"]) {
       const response = await get(`/share/${code}/claim/${id}`);
       expect(response.status, code).toBe(404);
+      expect(await response.text(), code).toContain(listGone);
     }
-    const response = await get(`/share/${"A".repeat(22)}/claim/${id}`);
-    expect(await response.text()).toContain(listGone);
   });
 
   it("says the gift is not on the list for ids that are not gift numbers", async () => {
@@ -536,15 +538,18 @@ describe("pressing the button (a POST)", () => {
       expect(await response.text()).toContain(claimGone);
     });
 
-    it("lets one of two friends who race for a gift being removed get the message, and the other still sees a list without it", async () => {
-      const { claimPaths } = await listWithGifts(["Blender", "Kettle"]);
+    it("leaves no claim and no gift behind when a friend claims it at the moment it is removed", async () => {
+      const { sharePath, claimPaths } = await listWithGifts(["Blender", "Kettle"]);
       const [blender] = await giftIds();
       const code = await openConfirmation(claimPaths[0]);
       const [claimed, removed] = await Promise.all([sendClaim(claimPaths[0], code), removeGift(blender)]);
       expect(removed.meta.changes).toBe(1);
       // Either the claim went first and was swept away with the gift, or the gift went first and was gone.
       expect([303, 404]).toContain(claimed.status);
+      if (claimed.status === 404) expect(await claimed.text()).toContain(gone);
+      expect(await page(`/claim/${code}`)).toContain(claimGone);
       expect(await claimCount()).toBe(0);
+      expect(await page(sharePath)).not.toContain("Blender");
     });
   });
 });
@@ -581,7 +586,9 @@ describe("the claim page (addressed by the cancel code)", () => {
       expect(response.status).toBe(200);
       expect(await response.text()).toContain("Blender");
     }
-    await get(`/claim/${code}`, { method: "HEAD" });
+    const head = await get(`/claim/${code}`, { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expectPrivateHeaders(head);
     expect(await claimCount()).toBe(1);
   });
 
@@ -590,6 +597,8 @@ describe("the claim page (addressed by the cancel code)", () => {
     const { code } = await claimGift(claimPaths[0]);
     const response = await post(`/claim/${code}`, { anything: "x" });
     expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("GET, HEAD");
+    expectPrivateHeaders(response);
     expect(await claimCount()).toBe(1);
   });
 });

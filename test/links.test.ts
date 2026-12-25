@@ -1,9 +1,8 @@
 import { env } from "cloudflare:workers";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { countElements, createList, get, listCount, post, setClock, TEST_NOW, validList } from "./helpers";
 
 beforeEach(() => setClock(TEST_NOW));
-afterEach(() => vi.restoreAllMocks());
 
 const everyHeader = (response: Response) => [...response.headers].map(([name, value]) => `${name}: ${value}`).join("\n");
 const codePattern = /^[A-Za-z0-9_-]{22,}$/; // 22 characters of base64url hold 132 bits, so at least 128
