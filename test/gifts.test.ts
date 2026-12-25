@@ -299,7 +299,8 @@ describe("text and the size of a list (rule 9)", () => {
 
       it("is refused when a few characters hide a huge amount of text", async () => {
         const { privatePath } = await createList();
-        expect(await refusedGift(privatePath, { name: "Blender", [field]: "e" + "\u0301".repeat(5000) })).toContain("characters or fewer. Yours is 5001.");
+        const hidden = limit * 20 + 100; // far more parts than the limit could ever need
+        expect(await refusedGift(privatePath, { name: "Blender", [field]: "e" + "\u0301".repeat(hidden) })).toContain(`characters or fewer. Yours is ${hidden + 1}.`);
       });
     });
   }

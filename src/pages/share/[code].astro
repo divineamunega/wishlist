@@ -1,12 +1,21 @@
 ---
 import { env } from "cloudflare:workers";
 import Page from "../../layouts/Page.astro";
+import GiftDetails from "../../components/GiftDetails.astro";
+import { giftsForFriends } from "../../gifts";
 import { findByShareCode, formatDate } from "../../lists";
 
 // Only the share code opens this page. Nothing on it, in the HTML or in the headers,
 // uses the private code, so the page cannot give it away.
 const list = await findByShareCode(env.DB, Astro.params.code ?? "");
 if (!list) Astro.response.status = 404;
+
+// Friends can only look. A form sent to this address changes nothing.
+if (list && Astro.request.method !== "GET" && Astro.request.method !== "HEAD") {
+  return new Response("This page can only be looked at.", { status: 405, headers: { Allow: "GET, HEAD" } });
+}
+
+const gifts = list ? await giftsForFriends(env.DB, Astro.params.code ?? "") : [];
 ---
 
 {
@@ -14,7 +23,19 @@ if (!list) Astro.response.status = 404;
     <Page title={`${list.firstName}'s ${list.event} wishlist`}>
       <h1>{list.firstName}'s {list.event} wishlist</h1>
       <p>{formatDate(list.eventDate)}</p>
-      <p>No gifts have been added yet. Check back soon.</p>
+      {
+        gifts.length === 0 ? (
+          <p>No gifts have been added yet. Check back soon.</p>
+        ) : (
+          <ol>
+            {gifts.map((gift) => (
+              <li>
+                <GiftDetails gift={gift} />
+              </li>
+            ))}
+          </ol>
+        )
+      }
     </Page>
   ) : (
     <Page title="List not found">

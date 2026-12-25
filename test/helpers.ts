@@ -69,10 +69,17 @@ export async function addGift(privatePath: string, fields: Record<string, string
   if (response.status !== 303) throw new Error(`Expected a redirect, got ${response.status}`);
 }
 
+// HTMLRewriter gives an attribute's text as it was written in the HTML, so "&amp;" must be turned
+// back into "&" to get the address a browser would open.
+const readAttribute = (text: string | null) =>
+  text?.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&") ?? null;
+
 // Every link in the HTML, as a browser reads it: where it goes and what its rel says.
 export async function anchors(html: string) {
   const found: { href: string | null; rel: string | null }[] = [];
-  const rewriter = new HTMLRewriter().on("a", { element: (a) => void found.push({ href: a.getAttribute("href"), rel: a.getAttribute("rel") }) });
+  const rewriter = new HTMLRewriter().on("a", {
+    element: (a) => void found.push({ href: readAttribute(a.getAttribute("href")), rel: readAttribute(a.getAttribute("rel")) }),
+  });
   await rewriter.transform(new Response(html)).text();
   return found;
 }

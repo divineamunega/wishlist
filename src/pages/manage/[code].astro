@@ -1,6 +1,9 @@
 ---
 import { env } from "cloudflare:workers";
 import Page from "../../layouts/Page.astro";
+import GiftDetails from "../../components/GiftDetails.astro";
+import { addGift, checkGiftValues, GIFT_LIMITS, giftsForOwner, readGiftValues } from "../../gifts";
+import type { GiftErrors, GiftValues } from "../../gifts";
 import { findByPrivateCode, formatDate } from "../../lists";
 import { privateHeaders } from "../../privateHeaders";
 
@@ -10,6 +13,30 @@ for (const [name, value] of Object.entries(privateHeaders)) Astro.response.heade
 // Only the private code opens this page. The share code is looked up in a different column.
 const list = await findByPrivateCode(env.DB, Astro.params.code ?? "");
 if (!list) Astro.response.status = 404;
+
+let values: GiftValues = { name: "", price: "", shop_link: "", note: "" };
+let errors: GiftErrors = {};
+
+// The "add a gift" form posts back to this same page. Astro has already refused forms sent from
+// other websites (see `security.checkOrigin` in astro.config.mjs) before this code runs.
+// With an unknown code there is no list, so nothing is read and nothing is saved.
+if (list && Astro.request.method === "POST") {
+  const form = await Astro.request.formData().catch(() => null);
+  values = readGiftValues(form);
+  errors = checkGiftValues(values);
+
+  if (Object.keys(errors).length === 0) {
+    if (await addGift(env.DB, list.privateCode, values)) {
+      // 303 sends the browser to the manage page with a plain GET, so reloading it never sends the form twice.
+      return new Response(null, { status: 303, headers: { Location: `/manage/${list.privateCode}`, ...privateHeaders } });
+    }
+    errors.full = `Your list already has ${GIFT_LIMITS.per_list} gifts, the most it can hold. This gift was not added.`;
+  }
+  Astro.response.status = 400;
+}
+
+const gifts = list ? await giftsForOwner(env.DB, list.privateCode) : [];
+const hasFieldErrors = Object.keys(errors).some((field) => field !== "full");
 
 const privateLink = new URL(`/manage/${list?.privateCode}`, Astro.url).href;
 const shareLink = new URL(`/share/${list?.shareCode}`, Astro.url).href;
@@ -38,6 +65,54 @@ const shareLink = new URL(`/share/${list?.shareCode}`, Astro.url).href;
         <input id="share-link" readonly value={shareLink} size="50" />
       </p>
       <p><strong>Opening your share link will spoil the surprise.</strong></p>
+
+      <h2>Your gifts</h2>
+      <p>{gifts.length} of {GIFT_LIMITS.per_list} gifts</p>
+      {
+        gifts.length === 0 ? (
+          <p>You have not added any gifts yet. Add your first gift below.</p>
+        ) : (
+          <ol>
+            {gifts.map((gift) => (
+              <li>
+                <GiftDetails gift={gift} />
+              </li>
+            ))}
+          </ol>
+        )
+      }
+      {gifts.length >= GIFT_LIMITS.per_list && <p>Your list is full. It can hold {GIFT_LIMITS.per_list} gifts.</p>}
+
+      <h2>Add a gift</h2>
+      {hasFieldErrors && <p role="alert">Some details need fixing. The gift has not been added.</p>}
+      {errors.full && <p role="alert">{errors.full}</p>}
+      <form method="post" action={`/manage/${list.privateCode}`}>
+        <p>
+          <label for="name">Name of the gift</label><br />
+          <input id="name" name="name" value={values.name} required aria-invalid={errors.name ? "true" : undefined} aria-describedby={errors.name ? "name-error" : undefined} />
+        </p>
+        {errors.name && <p id="name-error">{errors.name}</p>}
+
+        <p>
+          <label for="price">Price in naira (optional)</label><br />
+          <input id="price" name="price" value={values.price} inputmode="numeric" aria-invalid={errors.price ? "true" : undefined} aria-describedby={errors.price ? "price-error" : undefined} />
+        </p>
+        {errors.price && <p id="price-error">{errors.price}</p>}
+
+        <p>
+          <label for="shop_link">Shop link (optional)</label><br />
+          <input id="shop_link" name="shop_link" value={values.shop_link} type="url" aria-invalid={errors.shop_link ? "true" : undefined} aria-describedby={errors.shop_link ? "shop_link-error" : undefined} />
+        </p>
+        {errors.shop_link && <p id="shop_link-error">{errors.shop_link}</p>}
+
+        <p>
+          <label for="note">Note (optional)</label><br />
+          <textarea id="note" name="note" rows="3" aria-invalid={errors.note ? "true" : undefined} aria-describedby={errors.note ? "note-error" : undefined}>{values.note}</textarea>
+        </p>
+        {errors.note && <p id="note-error">{errors.note}</p>}
+
+        <button type="submit">Add this gift</button>
+      </form>
     </Page>
   ) : (
     <Page title="List not found">

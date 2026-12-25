@@ -19,25 +19,31 @@ export function newCode(): string {
     .replace(/=+$/, "");
 }
 
-// Matches any character a person can see. Some characters look like nothing at all, such as the
-// "blank message" characters people paste into WhatsApp, so text made only of those is empty.
-const visible = /[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u;
+// Characters a person cannot see: spaces, tabs and new lines, plus some that look like nothing at
+// all, such as the "blank message" characters people paste into WhatsApp.
+const hiddenOrSpace = String.raw`\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800`;
+// True when a text has at least one character a person can see. Text made only of hidden ones is empty.
+const visible = new RegExp(`[^${hiddenOrSpace}]`, "u");
+// True when a text has any space or hidden character in it. Used for shop links, which have none.
+export const hasHiddenOrSpace = new RegExp(`[${hiddenOrSpace}]`, "u");
 
 // Counts characters the way a person does: 👋🏽 and 🇳🇬 are one each, though computers store them as
 // several parts. Far too many parts for the limit are counted one by one, so nobody can hide a
 // huge amount of text inside a few "characters".
 const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
-function countCharacters(text: string, limit: number): number {
+export function countCharacters(text: string, limit: number): number {
   return text.length > limit * 20 ? text.length : [...segmenter.segment(text)].length;
 }
 
-// Reads the create form. Spaces around a value are dropped, so spaces alone count as nothing.
+// Reads one text field of a form. Spaces around it are dropped, so spaces alone count as nothing.
+export function readText(form: FormData | null, name: string): string {
+  const value = form?.get(name);
+  return typeof value === "string" && visible.test(value) ? value.trim() : "";
+}
+
+// Reads the create form.
 export function readValues(form: FormData | null): Values {
-  const read = (name: keyof Values) => {
-    const value = form?.get(name);
-    return typeof value === "string" && visible.test(value) ? value.trim() : "";
-  };
-  return { first_name: read("first_name"), event: read("event"), event_date: read("event_date") };
+  return { first_name: readText(form, "first_name"), event: readText(form, "event"), event_date: readText(form, "event_date") };
 }
 
 // Returns a message for each field that is not acceptable. No messages means the form is fine.

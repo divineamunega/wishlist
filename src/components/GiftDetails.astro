@@ -1,0 +1,20 @@
+---
+// How one gift looks: its name, then the price, note and shop link if it has them.
+// Both the manage page and the share page use it. It only knows what a gift is, never what a
+// claim is, so it can show nothing about claims.
+import { formatPrice } from "../gifts";
+
+const { gift } = Astro.props;
+---
+
+<strong>{gift.name}</strong>
+{gift.price !== null && <p>Price: {formatPrice(gift.price)}</p>}
+{gift.note && <p>Note: {gift.note}</p>}
+{
+  gift.shopLink && (
+    <p>
+      {/* noopener noreferrer: the shop is not told which page the link was on, which could be a private one. */}
+      <a href={gift.shopLink} rel="noopener noreferrer">See it in the shop</a>
+    </p>
+  )
+}

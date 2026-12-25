@@ -244,14 +244,14 @@ describe("the shop link (rule 10)", () => {
         "https://shop.example/\tgift",
         "https://shop.example/\ngift", // browsers would quietly drop this line break
         "https://shop.example/gi\rft",
-        "https://shop.example/gift\u00a0",
+        "https://shop.example/gi\u00a0ft",
         "https://shop.example/\u200bgift",
         "https://shop.example/gift\u2800",
         "https://shop.exam\u202eple/gift",
         "https://shop.example/\u0000gift",
         "ht tps://shop.example/gift",
         "java\u0000script:alert(1)",
-        "https://shop.example/\u3000",
+        "https://shop.example/\u3000x",
       ];
       for (const shop_link of spaced) {
         expect(await refusedGift(privatePath, { name: "Blender", shop_link }), JSON.stringify(shop_link)).toContain(hasSpaces);
