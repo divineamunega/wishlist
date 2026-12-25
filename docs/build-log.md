@@ -36,3 +36,39 @@ Entries are in the order they happened. Tags: **Step**, **Error**, **Confusing**
 - **Step.** The plugin runs the tests and the app in the same runtime. That lets a test move the server's clock with `vi.useFakeTimers({ now })`, with no special code in the app. The app reads the time in one place, `src/clock.ts`, and only from the server. To see the clock in action, the page footer prints the current year.
 - **Step.** Test that a visitor cannot set the clock: try a `?now=` address, `x-now` and `Date` headers and a `now` cookie claiming the year 2099, and check the page still shows the test's clock. The real protection is that no code reads the request for the time.
 - **Error.** First test run: 2 of 3 failed. The page contained `&copy; 2031` but the test looked for the `©` symbol. Astro writes the HTML code `&copy;` for it. Fix: assert on the HTML as the server sends it. Lesson: tests see the page's HTML, not what a browser draws.
+
+### First deploy, by hand
+
+- **Step.** `cf d1 migrations apply <id>` to put the migration on the live database, then `cf deploy`. Result: the page is live at a free `workers.dev` address.
+- **Error.** `cf d1 migrations apply wishlist-db` failed: `Expected a D1 database ID ... Database names ... are not accepted`. The command wants the long id (a UUID), not the name. Fix: use the id in the `deploy` script in `package.json`. A beginner will find it odd that the name works in some places and the id in others. The id is not a secret.
+- **Confusing.** This first deploy by hand is only needed because Workers Builds can only connect to a Worker that already exists. After this, nobody deploys by hand again.
+- **Confusing.** `cf d1 migrations apply` talks to the live database unless you add `--local`. There is no `--remote` flag. Running it twice is safe: the second run prints `[]` because nothing is left to apply.
+
+### Connecting GitHub to Cloudflare (Workers Builds)
+
+- **Step.** Made the private GitHub repo with `gh repo create --private` and pushed `main`.
+- **Step.** Connected it with the `cf builds` commands instead of the dashboard: `cf builds repos connections replace` (needs the GitHub account id and repo id, from `gh api repos/<owner>/<repo>`), then `cf builds workers create <worker-id>` with the build and deploy commands.
+- **Confusing.** The commands ask for the Worker's *script tag*, which is a long hex id, not its name. Find it with `cf workers scripts search`.
+- **Confusing.** A build needs a *build token*, which is a permission Cloudflare gives its build machine. Making a new one needs a new API token, which is a dashboard step. An existing build token on the account was reused instead. A student's first project makes its own token in the dashboard when they connect the repo, so this step looks different for them.
+- **Error.** Asking for "previews" to be turned on failed: `Cannot enable preview settings while a non-production trigger exists`. Creating the build setup already created the rule that builds other branches. Fix: leave the previews feature off. Other branches still build, using the "non-production" commands.
+- **Confusing.** Cloudflare's wording is "build command" and "deploy command", plus separate ones for "non-production branches". Our setup: every branch runs `npm test` (build, then tests). Only `main` runs `npm run deploy` (apply the live database changes, then deploy). Other branches run `npx cf deploy --prebuilt --dry-run`, which checks the build and deploys nothing. Cloudflare insists on some deploy command for other branches, so a harmless one is used.
+- **Confusing.** The spec says the tests go in the build command and then the build. Here the tests need the built app, so `npm test` builds first and then tests, and the deploy step reuses that same build with `--prebuilt`. The thing tested is exactly the thing deployed.
+- **Step.** First push to `main` started a build by itself. It cloned, installed (`npm clean-install`), ran `npm test` (3 tests passed), applied migrations, and deployed. About 45 seconds from push to live. Cloudflare's build machine used Node 24 and npm 10, and the tests passed there without changes.
+- **Error.** While watching builds I asked the Cloudflare API for the build list several times in a row and was blocked: `429 Too Many Requests`, retry after about 250 seconds. Every `cf` command first looks up the account, and that lookup is what is rate limited. Fix: wait, and set the account id in the `CLOUDFLARE_ACCOUNT_ID` environment variable so the lookup is skipped. Lesson: don't refresh a status command in a tight loop.
+
+### Proving the gate
+
+- **Step.** Pushed a change to the page text. No other action. About a minute later the live page showed it. This is the "no manual step" check.
+- **Step.** Recorded a fingerprint (a hash) of the live page, then pushed a commit with one deliberately failing test (`expect(1 + 1).toBe(3)`) straight to `main`.
+- **Result.** Cloudflare's build failed at `npm test`: `Failed: error occurred while running build command`. The log has no "Executing user deploy command" line, so the migrations and deploy never ran. The live page fingerprint was identical before and after.
+- **Step.** Undid it with a normal `git revert` commit and a normal push (no force). The next build passed and deployed.
+- **Step.** Pushed a spare branch to check other branches. It ran `npm test` and the dry-run deploy command only: no migrations, nothing deployed. Deleted the branch afterwards.
+- **Confusing.** The failed build is on `main`, so GitHub shows it as the latest commit even though the live site is fine. A student will worry. Say that the live page is the last passing version, and show how to check.
+
+### Running it on a laptop
+
+- **Error.** `npm run dev` started but the page returned a 500 error. Cause: the local database had no tables yet because migrations only ran inside the tests. Fix: `npm run db:local` once (`cf d1 migrations apply <id> --local`). Lesson: a local database is a separate, empty copy until you apply the migrations to it.
+
+### Not done
+
+- The Claude Code cloud session check could not be run from here. It needs a person to open the repo in Claude Code on the web.

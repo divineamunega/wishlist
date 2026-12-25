@@ -5,6 +5,7 @@
   "private": true,
   "scripts": {
     "dev": "cf dev",
+    "db:local": "cf d1 migrations apply 22bc07cb-3c9d-4dc3-9993-f4b5fe0e803a --local",
     "build": "cf build",
     "test": "cf build && vitest run",
     "deploy": "cf d1 migrations apply 22bc07cb-3c9d-4dc3-9993-f4b5fe0e803a && cf deploy --prebuilt"

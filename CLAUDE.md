@@ -10,6 +10,7 @@ npm, TypeScript, Astro with `@astrojs/cloudflare`, Cloudflare Workers, and Cloud
 
 ## Commands
 
+- `npm run db:local`: apply the migrations to the local database. Run it once, and again after adding a migration. Without it, `npm run dev` shows an error page.
 - `npm run dev`: run the app locally with a local database.
 - `npm test`: build the app, then run the tests against the built app. Takes about 7 seconds. This is the fast test that gates every deploy.
 - `npm run build`: build only.
