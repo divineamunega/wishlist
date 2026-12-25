@@ -1,0 +1,25 @@
+{
+  "name": "wishlist",
+  "type": "module",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "test": "cf build && vitest run",
+    "deploy": "cf d1 migrations apply wishlist-db && cf deploy --prebuilt"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "^15.0.0",
+    "astro": "^7.5.3"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "cf": "^1.4.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

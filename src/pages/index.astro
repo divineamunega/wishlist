@@ -1,0 +1,23 @@
+---
+import { env } from "cloudflare:workers";
+import { now } from "../clock";
+
+// One trivial database read. Nothing from it is shown on the page.
+await env.DB.prepare("SELECT value FROM app_meta WHERE key = 'schema_version'").first();
+
+const year = now().getUTCFullYear();
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wishlist</title>
+  </head>
+  <body>
+    <h1>Wishlist</h1>
+    <p>Coming soon.</p>
+    <footer>&copy; {year}</footer>
+  </body>
+</html>
