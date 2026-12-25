@@ -91,7 +91,9 @@ export const positions = (html: string, texts: string[]) => texts.map((text) => 
 export async function refusedGift(privatePath: string, fields: Record<string, string>) {
   const response = await post(privatePath, fields);
   // The label names the form that was sent, so a failure says which one was wrongly accepted.
-  expect(response.status, JSON.stringify(fields).slice(0, 100)).toBe(400);
+  // It is cut by whole characters: cutting through the middle of an emoji makes text that the
+  // test runner cannot send, and it crashes while reporting the failure.
+  expect(response.status, [...JSON.stringify(fields)].slice(0, 100).join("")).toBe(400);
   expect(response.headers.get("location")).toBeNull();
   return response.text();
 }
