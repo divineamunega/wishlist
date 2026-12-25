@@ -202,7 +202,7 @@ export async function readCancelPage(html: string) {
     .on("form", {
       element: (form) => void found.forms.push({ method: form.getAttribute("method"), action: form.getAttribute("action"), onsubmit: form.getAttribute("onsubmit") }),
     })
-    .on("button", {
+    .on("form button", {
       element: (button) => void found.buttons.push({ type: button.getAttribute("type"), disabled: button.hasAttribute("disabled"), text: "" }),
       text: (chunk) => void (found.buttons[found.buttons.length - 1].text += chunk.text),
     });

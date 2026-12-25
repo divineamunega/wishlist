@@ -56,8 +56,13 @@ const cancelLink = new URL(`/claim/${cancelCode}`, Astro.url).href;
       </p>
       <p>
         <label for="cancel-link">Your cancel link (keep it to yourself)</label><br />
-        <input id="cancel-link" readonly value={cancelLink} size="50" />
+        <input id="cancel-link" readonly value={cancelLink} style="width: 100%; max-width: 32rem; box-sizing: border-box" />
+        {/* Shown by the script below, because it cannot work without one. */}
+        <button id="copy-link" type="button" hidden>Copy link</button> <span id="copy-result" role="status"></span>
       </p>
+
+      {/* Before the cancel button, so a friend scrolling down for the list does not press Cancel by accident. */}
+      <p><a href={`/share/${claim.shareCode}`}>Back to the list</a></p>
 
       <h2>Changed your mind?</h2>
       <p>Pressing this button gives the gift back, so anyone can claim it.</p>
@@ -65,9 +70,7 @@ const cancelLink = new URL(`/claim/${cancelCode}`, Astro.url).href;
         <button id="cancel-button" type="submit">Cancel my claim on {claim.giftName}</button>
       </form>
 
-      <p><a href={`/share/${claim.shareCode}`}>Back to the list</a></p>
-
-      {/* Without JavaScript this page still works. These lines only stop a double tap sending the button press twice. */}
+      {/* Without JavaScript this page still works. These lines stop a double tap sending the button press twice, and add the Copy link button. */}
       <script is:inline>
         const form = document.getElementById("cancel-form");
         const button = document.getElementById("cancel-button");
@@ -80,12 +83,27 @@ const cancelLink = new URL(`/claim/${cancelCode}`, Astro.url).href;
         window.addEventListener("pageshow", () => {
           button.disabled = false;
         });
+        // Copying by hand on a phone can miss the last letters, and then the link is useless.
+        const link = document.getElementById("cancel-link");
+        const copy = document.getElementById("copy-link");
+        const result = document.getElementById("copy-result");
+        link.addEventListener("focus", () => link.select());
+        copy.hidden = false;
+        copy.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(link.value);
+            result.textContent = "Copied.";
+          } catch {
+            link.focus();
+            result.textContent = "Your browser did not allow that. The link is selected, so copy it from the box.";
+          }
+        });
       </script>
     </Page>
   ) : (
     <Page title="Claim not found">
       <h1>{MESSAGES.claimGone}</h1>
-      <p>If you just cancelled, that worked, even if you pressed the button twice. If you didn't, check that you copied the whole link.</p>
+      <p>If you just cancelled, that worked, even if you pressed the button twice. If you didn't, the link may have been cut short, or the owner may have changed the list.</p>
     </Page>
   )
 }

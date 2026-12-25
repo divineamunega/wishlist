@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cancelClaim,
+  countElements,
   claimCount,
   claimGift,
   createList,
@@ -23,6 +24,9 @@ beforeEach(() => setClock(TEST_NOW));
 const privateHeaders = { "referrer-policy": "same-origin", "x-robots-tag": "noindex", "cache-control": "no-store" };
 const claimGone = "This claim no longer exists.";
 const aGoodCode = "abcDEF123-_xyzABC45678"; // the right shape, but nobody holds it
+
+// Never equal to the code it is given: every code has letters in it, and each one changes.
+const swapCase = (code: string) => code.replace(/[a-zA-Z]/g, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
 
 const expectPrivateHeaders = (response: Response, label = "") => {
   for (const [name, value] of Object.entries(privateHeaders)) expect(response.headers.get(name), `${label} ${name}`).toBe(value);
@@ -90,10 +94,23 @@ describe("the cancel page (a GET)", () => {
   it("includes the few lines of script that turn the button off while sending, so a double tap sends one press, and on again for the Back button", async () => {
     const { cancelPath } = await withClaim();
     const html = await page(cancelPath);
-    expect(html).toContain("<script");
-    expect(html).toContain("disabled = true");
-    expect(html).toContain("pageshow");
-    expect(html).toContain("disabled = false");
+    // Text checks only: nothing here runs the script. They catch a renamed id or the wrong event.
+    expect(html).toContain('form = document.getElementById("cancel-form")');
+    expect(html).toContain('button = document.getElementById("cancel-button")');
+    expect(html).toMatch(/<form[^>]*id="cancel-form"/);
+    expect(html).toMatch(/<button[^>]*id="cancel-button"/);
+    expect(html).toMatch(/form\.addEventListener\("submit", \(\) => \{\s*button\.disabled = true;/);
+    expect(html).toMatch(/window\.addEventListener\("pageshow", \(\) => \{\s*button\.disabled = false;/);
+  });
+
+  it("offers a Copy link button that is hidden until the script runs, and puts the way back to the list before the cancel button", async () => {
+    const { sharePath, cancelPath } = await withClaim();
+    const html = await page(cancelPath);
+    expect(html).toMatch(/<button[^>]*id="copy-link"[^>]*type="button"[^>]*hidden/);
+    expect(html).toContain("copy.hidden = false");
+    const back = html.indexOf(`href="${sharePath}"`);
+    expect(back).toBeGreaterThan(-1);
+    expect(back).toBeLessThan(html.indexOf('id="cancel-button"'));
   });
 
   it("has a way back to the list, and a title and head that name neither the gift nor the owner", async () => {
@@ -153,7 +170,7 @@ describe("pressing the cancel button (a POST)", () => {
     const { sharePath, code } = await withClaim();
     const { text, html } = await afterCancel(await cancelClaim(code));
     expect(text).toContain("Blender is available.");
-    expect(text).toContain("Nobody has claimed it now, so anyone with the list can claim it.");
+    expect(text).toContain("Nobody has this gift right now, so anyone with the list can claim it.");
     expect(text).toContain("If you just pressed Cancel, that worked.");
     expect(text).not.toMatch(/cancelled/i);
     expect(html).toContain(`href="${sharePath}"`);
@@ -203,7 +220,7 @@ describe("pressing the cancel button (a POST)", () => {
   describe("a link that is used up, unknown or malformed", () => {
     it("says 'This claim no longer exists.' with a 404 and the privacy headers, on GET and on POST, and changes nothing", async () => {
       const { code } = await withClaim();
-      const nobody = [aGoodCode, "x", "a".repeat(200), "%20", "a%2Fb", "%00", code.toUpperCase(), `${code}x`, code.slice(1)];
+      const nobody = [aGoodCode, "x", "a".repeat(200), "%20", "a%2Fb", "%00", swapCase(code), `${code}x`, code.slice(1)];
       for (const wrong of nobody) {
         for (const response of [await get(`/claim/${wrong}`), await cancelClaim(wrong)]) {
           expect(response.status, wrong).toBe(404);
@@ -536,5 +553,33 @@ describe("cancel codes stay secret", () => {
     const cancel = await cancelClaim(a.code);
     expect(cancel.headers.get("location")).not.toContain(a.code);
     await check("after a cancel");
+  });
+
+  it("are never written to the logs, even when the database breaks", async () => {
+    const logs = (["log", "info", "warn", "error", "debug"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+    const { code } = await withClaim();
+    await get(`/claim/${code}`);
+    await cancelClaim(code);
+    await cancelClaim(code);
+    await env.DB.prepare("DROP TABLE claims").run();
+    for (const response of [await get(`/claim/${code}`), await cancelClaim(code)]) {
+      expect(response.status).toBe(500);
+      expect(await response.text()).not.toContain(code);
+      expectPrivateHeaders(response);
+    }
+    expect(logs.flatMap((spy) => spy.mock.calls.flat().map(String)).join("\n")).not.toContain(code);
+  });
+});
+
+describe("a gift name with code in it", () => {
+  it("is shown as text on the cancel page and the page after", async () => {
+    const list = await listWithGifts(['<b>Mug</b><img src=x onerror=alert(1)>']);
+    const { code } = await claimGift(list.claimPaths[0]);
+    const before = await page(`/claim/${code}`);
+    const after = await page((await cancelClaim(code)).headers.get("location")!);
+    for (const html of [before, after]) {
+      expect(await countElements(html, ["b", "img"])).toBe(0);
+      expect(html).toContain("&lt;b&gt;Mug");
+    }
   });
 });

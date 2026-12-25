@@ -1,8 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { addGift, anchors, countElements, createList, get, giftCount, post, positions, postRaw, refusedGift, setClock, TEST_NOW, shopLinks } from "./helpers";
 
 beforeEach(() => setClock(TEST_NOW));
-afterEach(() => vi.restoreAllMocks());
 
 const privateHeaders = { "referrer-policy": "same-origin", "x-robots-tag": "noindex", "cache-control": "no-store" };
 const noGiftsYet = "No gifts have been added yet.";
