@@ -4,7 +4,7 @@
 
 A web page where someone lists gifts they'd like, shares one link, and friends claim gifts so nobody buys the same one twice. It is the practice app for "Ship with AI", a short course for people who have never coded.
 
-It is still being built. Right now you can make a list, open its two links, and add gifts that friends can see on the share page. Try it at https://wishlist.divinne.workers.dev.
+It is still being built. Right now you can make a list, open its two links, add gifts that friends can see on the share page, and let a friend claim a gift, while the owner only sees how many are claimed. Try it at https://wishlist.divinne.workers.dev.
 
 ## Run it on your laptop
 

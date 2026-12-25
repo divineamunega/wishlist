@@ -4,6 +4,50 @@ An honest record of building this app: each step or prompt, each error and its f
 
 Entries are in the order they happened. Tags: **Step**, **Error**, **Confusing**.
 
+## Ticket 5: a friend claims a gift
+
+- **Step.** The brief to the AI (paraphrased): build GitHub issue 5 from the two specs. On the share page every gift says "available" or "claimed" in words. An available one has one tap to claim it, then a confirmation page that names the gift, then the claim. No name. A friend can claim several. It must work with JavaScript off. The owner only learns how many are claimed. Tests first, as web requests. Not in this ticket: cancelling, the browser cookie, closing after the event.
+- **Step.** Wrote 63 tests before any app code. First run: 61 failed and 2 passed. The 2 pass for the wrong reason ("a gift number that is left out gives 404" and "a share code does not open a claim page"): an app with no claim feature answers 404 to everything. The second one was rewritten so that a real claim exists first, and then the codes are tried.
+- **Step.** Fourth migration, `0004_create_claims.sql`. It only adds a table. `gift_id` is `UNIQUE`, so the database refuses a second claim on one gift. `cancel_code` is `UNIQUE` too. The claim points at its gift with `ON DELETE CASCADE`, so removing a gift (ticket 7) takes its claim with it. The claim is a table of its own, not a column on `gifts`, so the owner's gift query cannot pick it up by accident.
+- **Step.** The claim is one statement: `INSERT ... SELECT ... WHERE (the gift is on the list with this share code) ON CONFLICT DO NOTHING`. If the database saved a row, this friend won. If it saved nothing, a second query looks at why, only to pick the message. A "look first, then insert" version lets two friends both see "free". Checked by breaking it on purpose (below).
+- **Confusing.** `INSERT ... SELECT ... ON CONFLICT` has a parsing trap in SQLite: the `ON` can be read as part of a join. It needs a `WHERE` before it. Mine has one, and I avoided a `JOIN` in that statement by using a sub-select for the list.
+- **Step.** How the confirmation works. Opening the confirmation page is a GET and saves nothing. It holds a hidden field with a brand new random code from `newCode()`, and that code becomes the claim's secret cancel code. The server checks its shape strictly (exactly 22 letters, digits, `-` or `_`, no spaces trimmed) and then only trusts that it is unique. A friend whose browser sent a weak code could only weaken their own claim.
+- **Step.** Pressing the button sends a POST to the same address. Four answers:
+  - the claim worked: 303 to `/claim/<code>`, a tiny page that says "You're getting ..." and sends the same privacy headers as the manage page. An unknown code there says "This claim no longer exists." with 404.
+  - the same form arrived again (a double tap, a reload): the same 303. The database compares the code with the saved one, so this is told apart from a stranger's claim without ever reading the saved code into the app.
+  - "Someone just claimed this. Pick another gift.": **409**. The gift exists, but someone else got there first.
+  - "This gift is no longer on the list.": **404**. A removed gift, a gift number nobody was given and a gift on another list all get the same answer. 410 ("gone for good") would claim to know the gift once existed, and a gift from another list must look the same as one that never was.
+  - A code that is not the right shape, a form that is not a form, or a code that already belongs to a claim on a different gift: **400** "Something went wrong with that claim. Go back to the list and try again." It is never a success.
+  - Opening the confirmation page for a claimed or removed gift gives the same messages and the same codes (409 and 404), with a way back to the list.
+- **Step.** The confirmation page sends the same privacy headers as the manage page. The important one is `no-store`: the page holds a code that will be somebody's secret, and a cache that kept it could hand one friend's code to another.
+- **Step.** Rule 2. The manage page shows "1 of 3 gifts claimed" and nothing else. The owner's gift query is untouched and never mentions claims. The count is a second, separate query that returns a single number. A test makes the same list three times, claims a different gift each time, and checks that the manage page, with the number taken out, is the same page and the same headers every time. The word "claimed" appears nowhere else on it.
+- **Step.** Four older tests asked the share page for "no links at all" for a gift with no shop link. Every available gift now has a claim link, so they now ask for "no shop links" (`shopLinks` in `test/helpers.ts`).
+- **Step.** A few lines of plain JavaScript turn the confirm button off as the form is sent, and turn it back on when the page is shown again (`pageshow`, which also runs when the Back button brings an old page back). Without JavaScript the form still works.
+- **Error.** Mistakes of mine in the tests, none in the app: a test name with unescaped quotes that stopped the whole file from loading (the test tool printed a parse error, not a failure); `/claim/..` was turned into `/` by the web request tool before it left, so it returned the home page, not a claim page; my cross-site test tried to send `Origin` without `Sec-Fetch-Site`, but the helper always adds `same-origin`, and Astro trusts `Sec-Fetch-Site` first, so that case could never be refused. Now all three cross-site cases say `cross-site` or `same-site`.
+- **Confusing.** I tried the page in a real browser against `npm run dev`. Pressing the button twice quickly turned the button off after the first press, and the claim worked. Pressing Back from the "You're getting" page does not show the confirmation page again: because it is `no-store`, the browser asks for it again, and the gift is now claimed, so the friend sees "Someone just claimed this. Pick another gift." about their own gift. The button-on-Back lines only help in browsers that bring the old page back from memory. This is a real flaw in the design, and for the same reason the "You're getting this" reminder in the same browser (ticket 14) is needed: the server cannot tell the claimant apart without a cookie. A possible fix, not applied because the brief said the privacy headers stay as they are: `Cache-Control: private` on the confirmation page only, so that Back shows the old page with the same code and pressing the button again is the "same form twice" success. I could not prove that works, because the browser panel I had re-fetched the page anyway.
+- **Confusing.** Ticket 6 will let a friend cancel. A cancelled claim frees its cancel code, so if an old confirmation form is sent again after the cancel (Back, then press the button), the same code would claim the gift again. Ticket 6 must decide whether that is wanted.
+
+### Breaking it on purpose
+
+One break at a time, `npm test`, and the number of different tests that went red. All 24 were caught, and every file was restored:
+
+- the `UNIQUE` on `gift_id` dropped (5); check first, then insert, with `UNIQUE` dropped (5) and with it kept (8)
+- a repeated form treated as a loser (3); a code from another gift counted as success (1)
+- claiming on GET (44); the gift-belongs-to-this-list check dropped (1); the code's shape not checked (3)
+- the manage page showing which gifts are claimed (3); showing every list's claims in the count (1); claimed gifts moved to the end of the owner's list (3) and of the share page (1)
+- the share page carrying the cancel code (2)
+- the claim page without privacy headers (2); the confirmation page without them (1)
+- the confirmation page giving the same code every time (11); making its code with `Math.random` (1)
+- no `ON DELETE CASCADE` (3); the cross-site check off (8)
+- the button script gone (1); never turned back on (1)
+- a removed gift answering 409 (10); a claimed gift keeping its claim link (2); an unknown claim code answering 200 (5)
+
+### Not checked
+
+- The Back button in a browser that brings the old page back from memory (Safari does this even for `no-store`). I only ran the `pageshow` handler by hand, in Chromium, and saw the button come back on. The HTTP tests only check that the script lines are in the page.
+- Not tried on a real phone, or with JavaScript off in a browser. Without JavaScript the page is a plain form and the tests drive it that way.
+- Twenty requests at once is the most the tests send. The one-statement claim makes the winner the database's choice, but the real D1 service (a different engine from the test copy) was not tried with races.
+
 ## Ticket 4: add gifts and see them on the share page
 
 - **Step.** The brief to the AI (paraphrased): build GitHub issue 4 from the two specs. The owner adds gifts (a name, and optionally a price, a shop link and a note) on the manage page, at most 50 a list, and friends see them on the share page in the order they were added. Tests first, as web requests. No claims, editing or removing yet.
