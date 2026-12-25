@@ -4,12 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 const get = (path = "/", init?: RequestInit) => exports.default!.fetch(`https://example.com${path}`, init);
 
 describe("home page", () => {
-  it("opens, with the database working behind it", async () => {
+  it("opens", async () => {
     const response = await get();
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain("<h1>Wishlist</h1>");
-    // The page reads the database but must not show anything from it.
     expect(html).not.toContain("schema_version");
   });
 
