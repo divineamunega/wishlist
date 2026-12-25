@@ -84,6 +84,11 @@ export async function anchors(html: string) {
   return found;
 }
 
+// Only the links to shops: a friend's page also has a "claim" link for each available gift, which is not one.
+export async function shopLinks(html: string) {
+  return (await anchors(html)).filter((link) => !link.href?.startsWith("/share/"));
+}
+
 // The positions of several pieces of text in the HTML, to check what comes first.
 export const positions = (html: string, texts: string[]) => texts.map((text) => html.indexOf(text));
 
@@ -96,4 +101,54 @@ export async function refusedGift(privatePath: string, fields: Record<string, st
   expect(response.status, [...JSON.stringify(fields)].slice(0, 100).join("")).toBe(400);
   expect(response.headers.get("location")).toBeNull();
   return response.text();
+}
+
+// ---- Claims (ticket 5) ----
+
+// Nothing a page can show proves how many claims are saved, so tests for that read the database.
+export const claimCount = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM claims").first<{ n: number }>())!.n;
+
+// The numbers of every gift, in the order they were added.
+export async function giftIds(): Promise<number[]> {
+  const { results } = await env.DB.prepare("SELECT id FROM gifts ORDER BY id").all<{ id: number }>();
+  return results.map((row) => row.id);
+}
+
+// The "claim this gift" addresses on a share page, in the order of the gifts, read the way a friend's browser would.
+export function claimLinks(html: string): string[] {
+  return [...html.matchAll(/href="(\/share\/[^"]+\/claim\/[^"]+)"/g)].map((match) => match[1]);
+}
+
+// The code in the hidden field of a confirmation page: it becomes the claim's secret cancel code.
+export async function hiddenCode(html: string): Promise<string | null> {
+  let code: string | null = null;
+  const rewriter = new HTMLRewriter().on('input[name="code"]', { element: (input) => void (code = input.getAttribute("value")) });
+  await rewriter.transform(new Response(html)).text();
+  return code;
+}
+
+// Opens a confirmation page the way a friend does, and returns the fresh code that is in its form.
+export async function openConfirmation(claimPath: string) {
+  const response = await get(claimPath);
+  if (response.status !== 200) throw new Error(`Expected a confirmation page, got ${response.status}`);
+  const code = await hiddenCode(await response.text());
+  if (!code) throw new Error("The confirmation page has no code in its form");
+  return code;
+}
+
+// A friend presses the final button: sends the form of a confirmation page.
+export const sendClaim = (claimPath: string, code: string) => post(claimPath, { code });
+
+// A friend opens the confirmation and presses the button. Returns the response and the code they used.
+export async function claimGift(claimPath: string) {
+  const code = await openConfirmation(claimPath);
+  return { code, response: await sendClaim(claimPath, code) };
+}
+
+// A list with these gifts. Returns the claim address of each gift, in order.
+export async function listWithGifts(names: string[], fields: Partial<typeof validList> = {}) {
+  const list = await createList(fields);
+  for (const name of names) await addGift(list.privatePath, { name });
+  const claimPaths = claimLinks(await (await get(list.sharePath)).text());
+  return { ...list, claimPaths };
 }

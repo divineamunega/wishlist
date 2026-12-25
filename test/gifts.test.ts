@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addGift, anchors, countElements, createList, get, giftCount, post, positions, postRaw, refusedGift, setClock, TEST_NOW } from "./helpers";
+import { addGift, anchors, countElements, createList, get, giftCount, post, positions, postRaw, refusedGift, setClock, TEST_NOW, shopLinks } from "./helpers";
 
 beforeEach(() => setClock(TEST_NOW));
 afterEach(() => vi.restoreAllMocks());
@@ -49,7 +49,7 @@ describe("adding a gift on the manage page", () => {
       expect(html, path).not.toContain("undefined");
       expect(await countElements(html, ["li"]), path).toBe(1);
     }
-    expect(await anchors(await page(sharePath))).toEqual([]);
+    expect(await shopLinks(await page(sharePath))).toEqual([]);
   });
 
   it("leaves out optional details that are empty or only spaces", async () => {
@@ -57,7 +57,7 @@ describe("adding a gift on the manage page", () => {
     await addGift(privatePath, { name: "Blender", price: "  ", shop_link: "", note: "\u200b \u2800" });
     const html = await page(sharePath);
     expect(html).not.toContain("₦");
-    expect(await anchors(html)).toEqual([]);
+    expect(await shopLinks(html)).toEqual([]);
     expect(html).not.toContain("Note:");
   });
 

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { addGift, anchors, createList, get, giftCount, refusedGift, setClock, TEST_NOW } from "./helpers";
+import { addGift, anchors, createList, get, giftCount, refusedGift, setClock, TEST_NOW, shopLinks } from "./helpers";
 
 beforeEach(() => setClock(TEST_NOW));
 
@@ -165,7 +165,7 @@ describe("the shop link (rule 10)", () => {
     it("drops the invisible marks WhatsApp can put around a copied link", async () => {
       const { privatePath, sharePath } = await createList();
       await addGift(privatePath, { name: "Blender", shop_link: " \u200ehttps://shop.example/b\u200f\u200e " });
-      expect(await anchors(await page(sharePath))).toEqual([{ href: "https://shop.example/b", rel: "noopener noreferrer" }]);
+      expect(await shopLinks(await page(sharePath))).toEqual([{ href: "https://shop.example/b", rel: "noopener noreferrer" }]);
     });
 
     it("is optional", async () => {
@@ -173,7 +173,7 @@ describe("the shop link (rule 10)", () => {
       await addGift(privatePath, { name: "Blender", shop_link: "" });
       await addGift(privatePath, { name: "Kettle", shop_link: "   " });
       expect(await giftCount()).toBe(2);
-      expect(await anchors(await page(sharePath))).toEqual([]);
+      expect(await shopLinks(await page(sharePath))).toEqual([]);
     });
 
     it("is accepted at exactly 500 characters, and refused at 501 with its length", async () => {
