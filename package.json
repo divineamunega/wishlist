@@ -7,7 +7,7 @@
     "dev": "cf dev",
     "build": "cf build",
     "test": "cf build && vitest run",
-    "deploy": "cf d1 migrations apply wishlist-db && cf deploy --prebuilt"
+    "deploy": "cf d1 migrations apply 22bc07cb-3c9d-4dc3-9993-f4b5fe0e803a && cf deploy --prebuilt"
   },
   "engines": {
     "node": ">=22"
