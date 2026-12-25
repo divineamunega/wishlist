@@ -524,6 +524,8 @@ describe("a gift that is gone, or never was (races and wrong addresses)", () => 
       expectPrivateHeaders(response, path);
       const html = await response.text();
       expect(html, path).toContain(giftGone);
+      // It is the gift that is gone, not the list: the owner is told which, and the list is still there to go back to.
+      expect(html, path).not.toContain(listGone);
       expect(await textLinks(html), path).toContainEqual({ href: list.privatePath, text: "Back to your list" });
     }
   });

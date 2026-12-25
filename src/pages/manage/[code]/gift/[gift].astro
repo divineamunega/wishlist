@@ -5,7 +5,7 @@ import GiftForm from "../../../../components/GiftForm.astro";
 import GiftGone from "../../../../components/GiftGone.astro";
 import ListGone from "../../../../components/ListGone.astro";
 import { checkGiftValues, EDIT_WARNING, giftForOwner, giftToValues, readGiftId, readGiftValues, updateGift } from "../../../../gifts";
-import type { GiftErrors, GiftValues } from "../../../../gifts";
+import type { GiftErrors, GiftValues, OwnerGift } from "../../../../gifts";
 import { findByPrivateCode } from "../../../../lists";
 import { privateHeaders, refuseOtherMethods } from "../../../../privateHeaders";
 
@@ -22,9 +22,10 @@ if (refused) return refused;
 // it is the same page for every gift.
 const list = await findByPrivateCode(env.DB, Astro.params.code ?? "");
 const giftId = readGiftId(Astro.params.gift ?? "");
-const gift = list && giftId !== null ? await giftForOwner(env.DB, list.privateCode, giftId) : null;
+const lookUp = () => (list && giftId !== null ? giftForOwner(env.DB, list.privateCode, giftId) : Promise.resolve(null));
 
-let values: GiftValues = gift ? giftToValues(gift) : { name: "", price: "", shop_link: "", note: "" };
+let gift: OwnerGift | null = null;
+let values: GiftValues = { name: "", price: "", shop_link: "", note: "" };
 let errors: GiftErrors = {};
 // True when the owner pressed Save and the gift turned out not to be there any more.
 let lostWhileEditing = false;
@@ -32,21 +33,24 @@ let lostWhileEditing = false;
 if (Astro.request.method === "POST" && list) {
   const form = await Astro.request.formData().catch(() => null);
   values = readGiftValues(form);
-  if (!gift) {
+  errors = checkGiftValues(values);
+  if (Object.keys(errors).length === 0) {
+    // One statement saves the gift and says whether it was there: it finds the gift through the private code
+    // as well, and it is not given a gift that was looked at a moment ago, which may have been removed since.
+    if (giftId !== null && (await updateGift(env.DB, list.privateCode, giftId, values))) {
+      // 303 sends the browser to the manage page with a plain GET, so reloading it never sends the form twice.
+      return new Response(null, { status: 303, headers: { Location: `/manage/${list.privateCode}`, ...privateHeaders } });
+    }
     lostWhileEditing = true;
   } else {
-    errors = checkGiftValues(values);
-    if (Object.keys(errors).length === 0) {
-      // The gift can be removed in another tab between the look above and this statement: then nothing is saved.
-      if (await updateGift(env.DB, list.privateCode, gift.id, values)) {
-        // 303 sends the browser to the manage page with a plain GET, so reloading it never sends the form twice.
-        return new Response(null, { status: 303, headers: { Location: `/manage/${list.privateCode}`, ...privateHeaders } });
-      }
-      lostWhileEditing = true;
-    } else {
-      Astro.response.status = 400;
-    }
+    // Refused. The page needs the gift's name to say what was being edited, and a gift that is not there is a 404, not a 400.
+    gift = await lookUp();
+    if (gift) Astro.response.status = 400;
+    else lostWhileEditing = true;
   }
+} else {
+  gift = await lookUp();
+  if (gift) values = giftToValues(gift);
 }
 
 if (!list || !gift || lostWhileEditing) Astro.response.status = 404;
