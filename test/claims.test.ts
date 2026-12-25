@@ -591,16 +591,6 @@ describe("the claim page (addressed by the cancel code)", () => {
     expectPrivateHeaders(head);
     expect(await claimCount()).toBe(1);
   });
-
-  it("refuses a posted form with a 405 and changes nothing", async () => {
-    const { claimPaths } = await listWithGifts(["Blender"]);
-    const { code } = await claimGift(claimPaths[0]);
-    const response = await post(`/claim/${code}`, { anything: "x" });
-    expect(response.status).toBe(405);
-    expect(response.headers.get("allow")).toBe("GET, HEAD");
-    expectPrivateHeaders(response);
-    expect(await claimCount()).toBe(1);
-  });
 });
 
 describe("the surprise is kept (rule 2)", () => {

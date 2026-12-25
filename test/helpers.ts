@@ -152,3 +152,60 @@ export async function listWithGifts(names: string[], fields: Partial<typeof vali
   const claimPaths = claimLinks(await (await get(list.sharePath)).text());
   return { ...list, claimPaths };
 }
+
+// ---- Cancelling a claim (ticket 6) ----
+
+// Sends a request exactly as given, for tests that need full control of the headers, such as
+// leaving Sec-Fetch-Site out the way an older phone does, or sending no form at all.
+export const sendAs = (path: string, init: RequestInit) => exports.default!.fetch(`${site}${path}`, { redirect: "manual", ...init });
+
+// A friend presses the cancel button. The form on the cancel page has no fields, only the address.
+export const cancelClaim = (code: string, headers: Record<string, string> = {}) => post(`/claim/${code}`, {}, headers);
+
+// The words a person reads on a page: scripts and tags removed, "&#39;" turned back into "'".
+export function visibleText(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/g, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replaceAll("&#39;", "'")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// What the cancel page offers a friend, read the way a browser reads it: the boxes, their labels,
+// the forms and the buttons.
+export async function readCancelPage(html: string) {
+  const found = {
+    boxes: [] as { id: string | null; value: string | null; readonly: boolean; type: string | null }[],
+    labels: [] as { for: string | null; text: string }[],
+    forms: [] as { method: string | null; action: string | null; onsubmit: string | null }[],
+    buttons: [] as { type: string | null; disabled: boolean; text: string }[],
+  };
+  const rewriter = new HTMLRewriter()
+    .on("input", {
+      element: (input) =>
+        void found.boxes.push({
+          id: input.getAttribute("id"),
+          value: readAttribute(input.getAttribute("value")),
+          readonly: input.hasAttribute("readonly"),
+          type: input.getAttribute("type"),
+        }),
+    })
+    .on("label", {
+      element: (label) => void found.labels.push({ for: label.getAttribute("for"), text: "" }),
+      text: (chunk) => void (found.labels[found.labels.length - 1].text += chunk.text),
+    })
+    .on("form", {
+      element: (form) => void found.forms.push({ method: form.getAttribute("method"), action: form.getAttribute("action"), onsubmit: form.getAttribute("onsubmit") }),
+    })
+    .on("button", {
+      element: (button) => void found.buttons.push({ type: button.getAttribute("type"), disabled: button.hasAttribute("disabled"), text: "" }),
+      text: (chunk) => void (found.buttons[found.buttons.length - 1].text += chunk.text),
+    });
+  await rewriter.transform(new Response(html)).text();
+  return found;
+}

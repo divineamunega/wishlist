@@ -94,6 +94,32 @@ export function findClaim(db: D1Database, cancelCode: string): Promise<{ giftNam
     .first<{ giftName: string; shareCode: string }>();
 }
 
+// Cancels the claim that this cancel code belongs to (rules 4 and 5), and says which gift it was on.
+// It returns null when there is no such claim: a code nobody holds, or a claim that was already cancelled.
+//
+// It is one DELETE statement, and the database decides who cancelled. Looking first ("does this claim
+// exist?") and deleting afterwards would let two presses of the button at the same moment both see
+// "yes" and both be told they cancelled it. "RETURNING" gives back the gift number of the row this
+// statement deleted, and nothing if it deleted no row.
+//
+// Only the one row with this exact code goes. A claim on another gift, or on another list, is never
+// touched, and neither is a claim that a different friend makes on this gift afterwards, because that
+// one has a different code.
+export async function cancelClaim(db: D1Database, cancelCode: string): Promise<{ giftId: number } | null> {
+  const { results } = await db.prepare("DELETE FROM claims WHERE cancel_code = ? RETURNING gift_id").bind(cancelCode).all<{ gift_id: number }>();
+  return results.length > 0 ? { giftId: results[0].gift_id } : null;
+}
+
+// The share code of the list a gift is on, for the address of the page after cancelling.
+// Null if the gift was removed a moment after the claim was cancelled.
+export async function shareCodeOfGift(db: D1Database, giftId: number): Promise<string | null> {
+  const row = await db
+    .prepare("SELECT lists.share_code AS shareCode FROM gifts JOIN lists ON lists.id = gifts.list_id WHERE gifts.id = ?")
+    .bind(giftId)
+    .first<{ shareCode: string }>();
+  return row?.shareCode ?? null;
+}
+
 // How many gifts on the owner's list are claimed. Only a number comes back: this is all the owner
 // may learn (rule 2). It is a query of its own, so the owner's list of gifts never touches claims.
 export async function claimedCount(db: D1Database, privateCode: string): Promise<number> {

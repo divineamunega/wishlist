@@ -1,0 +1,55 @@
+---
+import { env } from "cloudflare:workers";
+import Page from "../../../../../layouts/Page.astro";
+import { giftToClaim, MESSAGES, readGiftId } from "../../../../../claims";
+import { findByShareCode } from "../../../../../lists";
+import { privateHeaders } from "../../../../../privateHeaders";
+
+// Where a friend is sent after pressing the cancel button. It is a plain GET that changes nothing.
+//
+// Its address says which gift and which list, and nothing else: no cancel code. So nothing on this page
+// can claim or cancel anything, whoever opens it. That also means anybody could open it for any gift,
+// so it cannot promise "your claim was cancelled". Instead it says what is true about the gift right now:
+// available again, or claimed. The word "cancelled" is not used as a fact anywhere here.
+//
+// It is never kept by browsers or caches, because its answer changes the moment someone claims the gift.
+for (const [name, value] of Object.entries(privateHeaders)) Astro.response.headers.set(name, value);
+
+if (Astro.request.method !== "GET" && Astro.request.method !== "HEAD") {
+  return new Response("This page can only be looked at.", { status: 405, headers: { Allow: "GET, HEAD", ...privateHeaders } });
+}
+
+const giftId = readGiftId(Astro.params.gift ?? "");
+const list = await findByShareCode(env.DB, Astro.params.code ?? "");
+const gift = list && giftId !== null ? await giftToClaim(env.DB, list.shareCode, giftId) : null;
+
+// A list or a gift that is not there is a 404, the same answer the confirmation page gives.
+if (!list || !gift) Astro.response.status = 404;
+const shareLink = `/share/${list?.shareCode}`;
+---
+
+{
+  !list ? (
+    <Page title="List not found">
+      <h1>This list no longer exists.</h1>
+      <p><a href="/">Make a new list</a></p>
+    </Page>
+  ) : !gift ? (
+    <Page title="Gift not found">
+      <h1>{MESSAGES.gone}</h1>
+      <p><a href={shareLink}>Back to the list</a></p>
+    </Page>
+  ) : gift.claimed ? (
+    <Page title="Gift claimed">
+      <h1>{gift.name} is claimed.</h1>
+      <p>Opening this page does not cancel anything. If you just pressed Cancel, that worked, and someone else has claimed the gift since.</p>
+      <p><a href={shareLink}>Back to the list</a></p>
+    </Page>
+  ) : (
+    <Page title="Gift available">
+      <h1>{gift.name} is available again.</h1>
+      <p>Nobody has claimed it now, so anyone with the list can claim it. If you just pressed Cancel, that worked.</p>
+      <p><a href={shareLink}>Back to the list</a></p>
+    </Page>
+  )
+}

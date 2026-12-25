@@ -1,20 +1,46 @@
 ---
 import { env } from "cloudflare:workers";
 import Page from "../../layouts/Page.astro";
-import { findClaim, MESSAGES } from "../../claims";
+import { cancelClaim, findClaim, MESSAGES, shareCodeOfGift } from "../../claims";
 import { privateHeaders } from "../../privateHeaders";
 
-// The page a friend lands on after claiming. Its address holds the claim's secret cancel code, so
-// it is private in the same way as the manage page: the same headers, even on "no such claim".
+// The page a friend lands on after claiming, and the only way back to cancel. Its address holds the
+// claim's secret cancel code, so it is private in the same way as the manage page: the same headers on
+// every answer, including "no such claim", the redirect and the 405.
 for (const [name, value] of Object.entries(privateHeaders)) Astro.response.headers.set(name, value);
 
-// Opening this page changes nothing (rule 4). Ticket 6 adds the cancel button here.
-if (Astro.request.method !== "GET" && Astro.request.method !== "HEAD") {
-  return new Response("This page can only be looked at.", { status: 405, headers: { Allow: "GET, HEAD", ...privateHeaders } });
+// This one address does two jobs, and only the second one changes anything:
+// - GET (and HEAD) shows the claim and a cancel button. Opening it changes nothing (rule 4), so a chat
+//   app that opens the link to make a preview cannot cancel the claim.
+// - POST is the press of that button. It cancels this claim and no other.
+const method = Astro.request.method;
+if (method !== "GET" && method !== "HEAD" && method !== "POST") {
+  return new Response("This page can only be looked at, or used to cancel a claim.", { status: 405, headers: { Allow: "GET, HEAD, POST", ...privateHeaders } });
 }
 
-const claim = await findClaim(env.DB, Astro.params.code ?? "");
+// Only the address says which claim. Nothing in the form is read, so a form cannot name another claim.
+const cancelCode = Astro.params.code ?? "";
+let claim = null;
+
+if (method === "POST") {
+  const cancelled = await cancelClaim(env.DB, cancelCode);
+  const shareCode = cancelled ? await shareCodeOfGift(env.DB, cancelled.giftId) : null;
+  // 303 sends the browser to a plain GET, so reloading the next page never sends the button press again.
+  // The next page is addressed by the gift, not by the cancel code, which no longer means anything.
+  if (cancelled && shareCode) {
+    return new Response(null, { status: 303, headers: { Location: `/share/${shareCode}/claim/${cancelled.giftId}/cancelled`, ...privateHeaders } });
+  }
+  // No claim has this code: it was never one, or it was cancelled a moment ago (a double tap, or a second
+  // device). Nothing was cancelled by this press, so the page says only that the claim is gone.
+  // The rare other case, a gift removed in the instant after its claim was cancelled, ends here too, and is true:
+  // the claim no longer exists.
+} else {
+  claim = await findClaim(env.DB, cancelCode);
+}
+
 if (!claim) Astro.response.status = 404;
+// The full link, to copy. It is made from the address the friend is already on.
+const cancelLink = new URL(`/claim/${cancelCode}`, Astro.url).href;
 ---
 
 {
@@ -22,11 +48,44 @@ if (!claim) Astro.response.status = 404;
     <Page title="Your claim">
       <h1>You're getting {claim.giftName}.</h1>
       <p>Everyone who opens the list now sees it as claimed.</p>
+
+      <h2>Save your cancel link now</h2>
+      <p>
+        Send your cancel link to yourself on WhatsApp, for example. It is the only way back to cancel your claim. Keep it to yourself: anyone who
+        has it can cancel your claim.
+      </p>
+      <p>
+        <label for="cancel-link">Your cancel link (keep it to yourself)</label><br />
+        <input id="cancel-link" readonly value={cancelLink} size="50" />
+      </p>
+
+      <h2>Changed your mind?</h2>
+      <p>Pressing this button gives the gift back, so anyone can claim it.</p>
+      <form id="cancel-form" method="post" action={`/claim/${cancelCode}`}>
+        <button id="cancel-button" type="submit">Cancel my claim on {claim.giftName}</button>
+      </form>
+
       <p><a href={`/share/${claim.shareCode}`}>Back to the list</a></p>
+
+      {/* Without JavaScript this page still works. These lines only stop a double tap sending the button press twice. */}
+      <script is:inline>
+        const form = document.getElementById("cancel-form");
+        const button = document.getElementById("cancel-button");
+        // Turn the button off as the form is sent.
+        form.addEventListener("submit", () => {
+          button.disabled = true;
+        });
+        // Runs when the page is shown, including when the friend comes back with the Back button
+        // and the browser brings the old page back with the button still off. Turn it on again.
+        window.addEventListener("pageshow", () => {
+          button.disabled = false;
+        });
+      </script>
     </Page>
   ) : (
     <Page title="Claim not found">
       <h1>{MESSAGES.claimGone}</h1>
+      <p>Nothing is wrong. A claim link stops working once its claim is gone, so if you pressed the button twice, only the first press did anything.</p>
     </Page>
   )
 }
