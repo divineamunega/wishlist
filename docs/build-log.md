@@ -12,13 +12,13 @@ Entries are in the order they happened. Tags: **Step**, **Error**, **Confusing**
   - The gift number is `AUTOINCREMENT`. Plain SQLite can hand out the number of a removed gift again. Gifts are shown in number order, and claims (a later ticket) will point at a gift by its number, so a number must never come to mean a different gift.
   - The list owns its gifts with `ON DELETE CASCADE`, so deleting a list (a later ticket) takes its gifts with it.
   - Whether a gift is claimed is not a column here. Claims will get their own table, so the query that feeds the manage page cannot pick them up by accident (rule 2).
-  - The price and link rules are repeated as `CHECK`s in the table. The app checks first and explains; the database is the last line of defence.
+  - The price range and the `http://` or `https://` start of a link are repeated as `CHECK`s in the table. The app checks first and explains; the database is the last line of defence.
 - **Step.** The 50-gift limit lives inside one SQL statement: `INSERT ... SELECT ... WHERE (SELECT COUNT(*) ...) < 50`. Counting first and inserting afterwards looks the same, but two gifts arriving at the same moment can both count 49 and both be saved. A single statement is finished before the next one starts, so one of the two sees 50. Checked by sending two gifts at once at 49, and ten at once at 45 (exactly five must win). The same statement finds the list by its private code, so a gift cannot be added without it.
 - **Step.** Decisions on odd prices (all tested):
   - Digits, with commas allowed only as thousands separators: `25,000` and `25000` are the same, but `2,5000`, `1,,000`, `,500` and `25,` are refused, because nobody can tell what was meant.
   - A `₦` in front is accepted, since that is how prices are shown and people copy it. `25000₦`, `N5000` and `5000 naira` are refused.
   - Decimals (`12.50`, `25000.`), signs (`-5`, `+5`), exponents (`1e5`), hex (`0x10`), spaces inside (`25 000`) and digits from other scripts are refused with one message. `25.000` is refused too: to a Nigerian reader a dot is a decimal point.
-  - Leading zeros are ignored: `007` is ₦7. Zero is refused, like everything under ₦1 or over ₦100,000,000, each with its own message.
+  - Leading zeros are ignored: `007` is ₦7. Zero has its own message, and so does anything over ₦100,000,000.
   - Why so many cases: JavaScript's own `Number()` reads `1e5` as 100000 and `0x10` as 16 and `" "` as 0. The rule is checked on the typed text first, and `Number()` is only used on text that is already known to be plain digits.
 - **Step.** Decisions on shop links (all tested): it must start with `http://` or `https://` (any capitals) and have a host. `javascript:`, `data:`, `file:`, `mailto:`, `//shop`, `shop.example`, `https://`, `https:///x`, `https://.`, a port out of range and backslashes are refused. A name and password in front (`https://shop.example@evil.example`) is refused, because that is a classic way to disguise where a link goes. Any space or invisible character anywhere inside is refused, with its own message: browsers quietly delete tabs and line breaks from links, so `java<tab>script:` could pass a naive check and still run. Links are shown as typed, with `rel="noopener noreferrer"`, so a shop is not told which page (possibly a private one) the link was on.
 - **Step.** A form posted to a share address returns 405 ("method not allowed") and changes nothing. A post to an unknown code returns the usual "This list no longer exists." with 404.
@@ -47,6 +47,11 @@ Changed the code one way at a time, ran `npm test`, and checked that something w
 - a gift added without needing the private code (3 failed)
 - the share page treating a posted form like a page view (1 failed)
 - an empty shop link stored as empty text instead of nothing (43 failed, from the database's own `CHECK`)
+
+### Second opinion on ticket 4
+
+- **Error.** Gemini Neon found that real links would be refused. WhatsApp can put an invisible mark at the start or end of something you copy, and the owner was told to remove a character they couldn't see. Links containing emoji such as 🛍️ were refused too, because that emoji is stored with an invisible part, while 🎁 was fine. Fix: drop the marks at the ends, and allow the emoji parts after the website's name but never inside it. Lesson: strict checks need real examples of good input, not only bad.
+- **Error.** Three tests looked for "no shop link" in a way that skipped a broken one, one ignored the note it had typed, and one promised a check it didn't make. All passed. Fixed the checks, or the name.
 
 ### Not checked
 

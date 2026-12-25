@@ -15,7 +15,10 @@ export type SharedGift = { name: string; price: number | null; shopLink: string 
 export type OwnerGift = { name: string; price: number | null; shopLink: string | null; note: string | null };
 
 export function readGiftValues(form: FormData | null): GiftValues {
-  return { name: readText(form, "name"), price: readText(form, "price"), shop_link: readText(form, "shop_link"), note: readText(form, "note") };
+  // Links copied from WhatsApp can have an invisible "text direction" mark at either end. The owner
+  // cannot see it to delete it, so it is dropped along with the spaces.
+  const shop_link = readText(form, "shop_link").replace(/^[\s\u200e\u200f]+|[\s\u200e\u200f]+$/g, "");
+  return { name: readText(form, "name"), price: readText(form, "price"), shop_link, note: readText(form, "note") };
 }
 
 // 25000 becomes "₦25,000".
@@ -53,8 +56,12 @@ function shopLinkError(link: string): string | null {
   if (length > GIFT_LIMITS.shop_link) return `The shop link must be ${GIFT_LIMITS.shop_link} characters or fewer. Yours is ${length}.`;
 
   // Browsers quietly drop tabs and new lines from a link, so a link with one could look safe here
-  // and be something else when it is opened. No spaces or hidden characters are allowed at all.
-  if (hasHiddenOrSpace.test(link)) {
+  // and be something else when it is opened. No spaces or hidden characters are allowed, except the
+  // two that are part of emoji such as 🛍️, and those only after the host, where they cannot
+  // disguise which website it is.
+  const host = /^[^:]*:\/\/[^/?#]*/.exec(link)?.[0] ?? link;
+  const afterHost = link.slice(host.length).replace(/[\ufe0f\u200d]/g, "");
+  if (hasHiddenOrSpace.test(host + afterHost)) {
     return "The shop link cannot have spaces or hidden characters in it. Copy the whole address again from the shop page.";
   }
 
@@ -71,7 +78,7 @@ function shopLinkError(link: string): string | null {
   }
   // A name or password before the "@" is how "https://shop.example@evil.example" tricks people.
   // A host with no letter or digit in it, such as ".", is not a place.
-  if (url.username || url.password || !/[a-z0-9]/i.test(url.hostname)) return notComplete;
+  if (host.includes("@") || !/[a-z0-9]/i.test(url.hostname)) return notComplete;
   return null;
 }
 

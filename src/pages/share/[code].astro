@@ -15,7 +15,7 @@ if (list && Astro.request.method !== "GET" && Astro.request.method !== "HEAD") {
   return new Response("This page can only be looked at.", { status: 405, headers: { Allow: "GET, HEAD" } });
 }
 
-const gifts = list ? await giftsForFriends(env.DB, Astro.params.code ?? "") : [];
+const gifts = list ? await giftsForFriends(env.DB, list.shareCode) : [];
 ---
 
 {

@@ -124,7 +124,7 @@ describe("the price (rule 10)", () => {
       expect(await giftCount()).toBe(0);
     });
 
-    it("gives back exactly what was typed in the price box", async () => {
+    it("gives back what was typed, without the spaces around it, in the price box", async () => {
       const { privatePath } = await createList();
       expect(await refusedGift(privatePath, { name: "Blender", price: " 12.50 " })).toContain('value="12.50"');
       expect(await refusedGift(privatePath, { name: "Blender", price: "₦100,000,001" })).toContain('value="₦100,000,001"');
@@ -147,6 +147,9 @@ describe("the shop link (rule 10)", () => {
       "https://sub.domain.shop.example/a/b/c.html",
       "https://192.168.0.1/gift",
       "https://[::1]/gift",
+      "https://social.example/@vendor/video/123",
+      "https://wa.me/2348012345678?text=Order%20🎁",
+      "https://wa.me/2348012345678?text=Order%20🛍️❤️👨‍👩‍👧", // emoji made of several parts, some invisible
     ];
 
     for (const link of accepted) {
@@ -159,12 +162,18 @@ describe("the shop link (rule 10)", () => {
       });
     }
 
+    it("drops the invisible marks WhatsApp can put around a copied link", async () => {
+      const { privatePath, sharePath } = await createList();
+      await addGift(privatePath, { name: "Blender", shop_link: " \u200ehttps://shop.example/b\u200f\u200e " });
+      expect(await anchors(await page(sharePath))).toEqual([{ href: "https://shop.example/b", rel: "noopener noreferrer" }]);
+    });
+
     it("is optional", async () => {
       const { privatePath, sharePath } = await createList();
       await addGift(privatePath, { name: "Blender", shop_link: "" });
       await addGift(privatePath, { name: "Kettle", shop_link: "   " });
       expect(await giftCount()).toBe(2);
-      expect((await anchors(await page(sharePath))).filter((a) => a.rel)).toEqual([]);
+      expect(await anchors(await page(sharePath))).toEqual([]);
     });
 
     it("is accepted at exactly 500 characters, and refused at 501 with its length", async () => {
@@ -219,6 +228,8 @@ describe("the shop link (rule 10)", () => {
         "https://:8080/gift",
         "https://.",
         "https://shop.example@", // an address with a name and password in front
+        "https://@evil.example",
+        "https://:@evil.example",
         "https://user:pass@shop.example/gift",
         "https://shop.example@evil.example/gift",
         "https://%",
@@ -248,6 +259,9 @@ describe("the shop link (rule 10)", () => {
         "https://shop.example/\u200bgift",
         "https://shop.example/gift\u2800",
         "https://shop.exam\u202eple/gift",
+        "https://shop.ex\ufe0fample/gift", // the emoji parts are not allowed in the host
+        "https://shop.ex\u200dample/gift",
+        "https://shop.example/gi\u200eft", // nor direction marks in the middle
         "https://shop.example/\u0000gift",
         "ht tps://shop.example/gift",
         "java\u0000script:alert(1)",
@@ -267,7 +281,7 @@ describe("the shop link (rule 10)", () => {
       }
     });
 
-    it("gives back exactly what was typed in the link box", async () => {
+    it("gives back what was typed, without the spaces around it, in the link box", async () => {
       const { privatePath } = await createList();
       expect(await refusedGift(privatePath, { name: "Blender", shop_link: " shop.example/gift " })).toContain('value="shop.example/gift"');
     });
