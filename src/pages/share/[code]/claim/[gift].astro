@@ -1,0 +1,99 @@
+---
+import { env } from "cloudflare:workers";
+import Page from "../../../../layouts/Page.astro";
+import { claimGift, giftToClaim, MESSAGES, readClaimCode, readGiftId } from "../../../../claims";
+import { findByShareCode, newCode } from "../../../../lists";
+import { privateHeaders } from "../../../../privateHeaders";
+
+// This one address does two jobs, and only the second one changes anything:
+// - GET shows the confirmation page. Opening it saves nothing (rule 4), so a chat app that opens the link
+//   to make a preview cannot claim a gift.
+// - POST is the final button press. It claims the gift.
+//
+// The confirmation page holds a brand new random code that becomes the claim's secret cancel code.
+// So the page is never kept or shared by browsers or caches: two friends must never be given the same code.
+// The same headers as the manage page do that.
+for (const [name, value] of Object.entries(privateHeaders)) Astro.response.headers.set(name, value);
+
+const method = Astro.request.method;
+if (method !== "GET" && method !== "HEAD" && method !== "POST") {
+  return new Response("This page can only be looked at, or used to claim a gift.", { status: 405, headers: { Allow: "GET, HEAD, POST", ...privateHeaders } });
+}
+
+const shareCode = Astro.params.code ?? "";
+const giftId = readGiftId(Astro.params.gift ?? "");
+const list = await findByShareCode(env.DB, shareCode);
+
+// What went wrong, if anything. Each one has its own message and status code:
+// - "listGone" and "gone" are 404 (not found). A gift that was removed, a gift number nobody was ever given
+//   and a gift on another list all get the same answer, so nobody can use it to learn about other lists.
+//   410 (gone for good) would claim to know the gift once existed, which we cannot say.
+// - "taken" is 409 (conflict): the gift exists but someone else got there first.
+// - "badForm" is 400 (bad request): the form was not one our confirmation page makes.
+let problem: "listGone" | "gone" | "taken" | "badForm" | null = null;
+let giftName = "";
+
+if (!list) {
+  problem = "listGone";
+} else if (giftId === null) {
+  problem = "gone";
+} else if (method === "POST") {
+  const code = readClaimCode(await Astro.request.formData().catch(() => null));
+  if (!code) {
+    problem = "badForm";
+  } else {
+    const result = await claimGift(env.DB, list.shareCode, giftId, code);
+    // 303 sends the browser to a plain GET, so reloading the next page never sends the form again.
+    if (result === "claimed") return new Response(null, { status: 303, headers: { Location: `/claim/${code}`, ...privateHeaders } });
+    problem = result === "taken" ? "taken" : result === "gone" ? "gone" : "badForm";
+  }
+} else {
+  const gift = await giftToClaim(env.DB, list.shareCode, giftId);
+  if (!gift) problem = "gone";
+  else if (gift.claimed) problem = "taken";
+  else giftName = gift.name;
+}
+
+if (problem === "gone" || problem === "listGone") Astro.response.status = 404;
+if (problem === "taken") Astro.response.status = 409;
+if (problem === "badForm") Astro.response.status = 400;
+
+const messages = { listGone: "This list no longer exists.", gone: MESSAGES.gone, taken: MESSAGES.taken, badForm: MESSAGES.badForm };
+const shareLink = `/share/${shareCode}`;
+// Made fresh each time the page is shown, and only when there is a form to put it in.
+const code = problem ? "" : newCode();
+---
+
+{
+  problem ? (
+    <Page title="Gift not claimed">
+      <h1>{messages[problem]}</h1>
+      {problem === "listGone" ? <p><a href="/">Make a new list</a></p> : <p><a href={shareLink}>Back to the list</a></p>}
+    </Page>
+  ) : (
+    <Page title={`Claim ${giftName}`}>
+      <h1>Claim {giftName}?</h1>
+      <p>Everyone who opens the list will see it as claimed, so nobody else buys it. You will not be asked for your name.</p>
+      <form id="claim-form" method="post" action={`${shareLink}/claim/${giftId}`}>
+        <input type="hidden" name="code" value={code} />
+        <button id="claim-button" type="submit">Yes, claim {giftName}</button>
+      </form>
+      <p><a href={shareLink}>No, go back to the list</a></p>
+
+      {/* Without JavaScript this page still works. These lines only stop a double tap sending the form twice. */}
+      <script is:inline>
+        const form = document.getElementById("claim-form");
+        const button = document.getElementById("claim-button");
+        // Turn the button off as the form is sent.
+        form.addEventListener("submit", () => {
+          button.disabled = true;
+        });
+        // Runs when the page is shown, including when the friend comes back with the Back button
+        // and the browser brings the old page back with the button still off. Turn it on again.
+        window.addEventListener("pageshow", () => {
+          button.disabled = false;
+        });
+      </script>
+    </Page>
+  )
+}

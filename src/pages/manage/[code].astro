@@ -4,6 +4,7 @@ import Page from "../../layouts/Page.astro";
 import GiftDetails from "../../components/GiftDetails.astro";
 import { addGift, checkGiftValues, GIFT_LIMITS, giftsForOwner, readGiftValues } from "../../gifts";
 import type { GiftErrors, GiftValues } from "../../gifts";
+import { claimedCount } from "../../claims";
 import { findByPrivateCode, formatDate } from "../../lists";
 import { privateHeaders } from "../../privateHeaders";
 
@@ -35,7 +36,10 @@ if (list && Astro.request.method === "POST") {
   Astro.response.status = 400;
 }
 
+// The gifts and the number claimed come from two separate queries. The gifts query never touches
+// claims, so nothing about which gifts are claimed can reach this page (rule 2).
 const gifts = list ? await giftsForOwner(env.DB, list.privateCode) : [];
+const claimed = list ? await claimedCount(env.DB, list.privateCode) : 0;
 const hasFieldErrors = Object.keys(errors).some((field) => field !== "full");
 
 const privateLink = new URL(`/manage/${list?.privateCode}`, Astro.url).href;
@@ -68,6 +72,7 @@ const shareLink = new URL(`/share/${list?.shareCode}`, Astro.url).href;
 
       <h2>Your gifts</h2>
       <p>{gifts.length} of {GIFT_LIMITS.per_list} gifts</p>
+      {gifts.length > 0 && <p>{claimed} of {gifts.length} {gifts.length === 1 ? "gift" : "gifts"} claimed</p>}
       {
         gifts.length === 0 ? (
           <p>You have not added any gifts yet. Add your first gift below.</p>

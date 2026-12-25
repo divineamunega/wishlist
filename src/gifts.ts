@@ -8,8 +8,9 @@ export const PRICE_LIMITS = { min: 1, max: 100_000_000 };
 export type GiftValues = { name: string; price: string; shop_link: string; note: string };
 export type GiftErrors = Partial<Record<keyof GiftValues | "full", string>>;
 
-// A gift as a friend sees it. Whether it is claimed will be added here, and only here.
-export type SharedGift = { name: string; price: number | null; shopLink: string | null; note: string | null };
+// A gift as a friend sees it. It has a number (the claim button needs it) and whether it is claimed.
+// It never has the cancel code: that belongs to the friend who claimed, and other friends see this page.
+export type SharedGift = { id: number; name: string; price: number | null; shopLink: string | null; note: string | null; claimed: boolean };
 // A gift as the owner sees it. It is a separate type on purpose: it must never get a "claimed"
 // field, because the owner must not be able to learn which gifts are claimed (rule 2).
 export type OwnerGift = { name: string; price: number | null; shopLink: string | null; note: string | null };
@@ -144,10 +145,15 @@ export async function giftsForOwner(db: D1Database, privateCode: string): Promis
   return results;
 }
 
+// A gift counts as claimed when it has a row in claims. Only that fact is read, never the cancel code.
 export async function giftsForFriends(db: D1Database, shareCode: string): Promise<SharedGift[]> {
   const { results } = await db
-    .prepare(`SELECT ${giftColumns} FROM gifts JOIN lists ON lists.id = gifts.list_id WHERE lists.share_code = ? ORDER BY gifts.id`)
+    .prepare(
+      `SELECT gifts.id AS id, ${giftColumns}, claims.id IS NOT NULL AS claimed
+       FROM gifts JOIN lists ON lists.id = gifts.list_id LEFT JOIN claims ON claims.gift_id = gifts.id
+       WHERE lists.share_code = ? ORDER BY gifts.id`,
+    )
     .bind(shareCode)
-    .all<SharedGift>();
-  return results;
+    .all<Omit<SharedGift, "claimed"> & { claimed: number }>();
+  return results.map((gift) => ({ ...gift, claimed: Boolean(gift.claimed) }));
 }

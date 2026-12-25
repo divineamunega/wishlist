@@ -1,0 +1,32 @@
+---
+import { env } from "cloudflare:workers";
+import Page from "../../layouts/Page.astro";
+import { findClaim, MESSAGES } from "../../claims";
+import { privateHeaders } from "../../privateHeaders";
+
+// The page a friend lands on after claiming. Its address holds the claim's secret cancel code, so
+// it is private in the same way as the manage page: the same headers, even on "no such claim".
+for (const [name, value] of Object.entries(privateHeaders)) Astro.response.headers.set(name, value);
+
+// Opening this page changes nothing (rule 4). Ticket 6 adds the cancel button here.
+if (Astro.request.method !== "GET" && Astro.request.method !== "HEAD") {
+  return new Response("This page can only be looked at.", { status: 405, headers: { Allow: "GET, HEAD", ...privateHeaders } });
+}
+
+const claim = await findClaim(env.DB, Astro.params.code ?? "");
+if (!claim) Astro.response.status = 404;
+---
+
+{
+  claim ? (
+    <Page title="Your claim">
+      <h1>You're getting {claim.giftName}.</h1>
+      <p>Everyone who opens the list now sees it as claimed.</p>
+      <p><a href={`/share/${claim.shareCode}`}>Back to the list</a></p>
+    </Page>
+  ) : (
+    <Page title="Claim not found">
+      <h1>{MESSAGES.claimGone}</h1>
+    </Page>
+  )
+}

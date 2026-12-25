@@ -1,0 +1,107 @@
+// A friend claiming a gift (rule 1), and what the owner may learn about it (rule 2).
+
+// The sentences a friend sees. The first two are fixed by the spec (rule 1).
+export const MESSAGES = {
+  taken: "Someone just claimed this. Pick another gift.",
+  gone: "This gift is no longer on the list.",
+  badForm: "Something went wrong with that claim. Go back to the list and try again.",
+  claimGone: "This claim no longer exists.",
+};
+
+// Reads the gift number from the address. Only plain whole numbers from 1 are gift numbers, with
+// no sign, no decimals and no leading zero. At most 15 digits keeps it a number JavaScript holds exactly.
+export function readGiftId(text: string): number | null {
+  return /^[1-9]\d{0,14}$/.test(text) ? Number(text) : null;
+}
+
+// Reads the secret code from the claim form. The confirmation page makes it with newCode() in
+// lists.ts: 16 random bytes written as 22 letters, digits, "-" and "_". Anything else is refused.
+// The server trusts the friend's browser to have made a random code, so it checks only the shape;
+// a browser that sends a weak code can only weaken its own claim.
+const codeShape = /^[A-Za-z0-9_-]{22}$/;
+export function readClaimCode(form: FormData | null): string | null {
+  const value = form?.get("code");
+  return typeof value === "string" && codeShape.test(value) ? value : null;
+}
+
+// What happened when someone pressed the final button.
+// - "claimed": this friend has the gift. It is also the answer when the very same form arrives twice.
+// - "taken": the gift is claimed, and not with this code.
+// - "gone": no such gift on this list.
+// - "codeUsed": the gift is free, but this code already belongs to another claim.
+export type ClaimResult = "claimed" | "taken" | "gone" | "codeUsed";
+
+// Claims a gift for the list with this share code. The database decides who wins.
+//
+// It is one INSERT statement. A gift can only be claimed once, because claims.gift_id is UNIQUE, and
+// "ON CONFLICT DO NOTHING" turns a second try into "nothing saved" instead of an error. Looking first
+// ("is it free?") and inserting afterwards would let two friends who press the button at the same
+// moment both see "free" and both be told they won. The statement also checks that the gift belongs
+// to the list with this share code, so a gift number from another list claims nothing.
+//
+// Only when nothing was saved does the code look again, and only to find out which message to show.
+export async function claimGift(db: D1Database, shareCode: string, giftId: number, code: string): Promise<ClaimResult> {
+  const result = await db
+    .prepare(
+      `INSERT INTO claims (gift_id, cancel_code)
+       SELECT gifts.id, ? FROM gifts
+       WHERE gifts.id = ? AND gifts.list_id = (SELECT id FROM lists WHERE share_code = ?)
+       ON CONFLICT DO NOTHING`,
+    )
+    .bind(code, giftId, shareCode)
+    .run();
+  if (result.meta.changes > 0) return "claimed";
+
+  // The comparison is done by the database, so the code that was saved is never read into the app.
+  const gift = await db
+    .prepare(
+      `SELECT claims.id IS NOT NULL AS claimed, claims.cancel_code = ? AS yours
+       FROM gifts LEFT JOIN claims ON claims.gift_id = gifts.id
+       WHERE gifts.id = ? AND gifts.list_id = (SELECT id FROM lists WHERE share_code = ?)`,
+    )
+    .bind(code, giftId, shareCode)
+    .first<{ claimed: number; yours: number | null }>();
+  if (!gift) return "gone";
+  if (!gift.claimed) return "codeUsed";
+  // The same form again (a double tap or a reload) is the success it already was.
+  return gift.yours ? "claimed" : "taken";
+}
+
+// The gift a confirmation page is about, if it is on the list with this share code.
+// It says whether the gift is claimed, and never by which code.
+export function giftToClaim(db: D1Database, shareCode: string, giftId: number): Promise<{ name: string; claimed: number } | null> {
+  return db
+    .prepare(
+      `SELECT gifts.name AS name, claims.id IS NOT NULL AS claimed
+       FROM gifts LEFT JOIN claims ON claims.gift_id = gifts.id
+       WHERE gifts.id = ? AND gifts.list_id = (SELECT id FROM lists WHERE share_code = ?)`,
+    )
+    .bind(giftId, shareCode)
+    .first<{ name: string; claimed: number }>();
+}
+
+// The claim that a cancel code belongs to, with the gift it is for and the way back to the list.
+export function findClaim(db: D1Database, cancelCode: string): Promise<{ giftName: string; shareCode: string } | null> {
+  return db
+    .prepare(
+      `SELECT gifts.name AS giftName, lists.share_code AS shareCode
+       FROM claims JOIN gifts ON gifts.id = claims.gift_id JOIN lists ON lists.id = gifts.list_id
+       WHERE claims.cancel_code = ?`,
+    )
+    .bind(cancelCode)
+    .first<{ giftName: string; shareCode: string }>();
+}
+
+// How many gifts on the owner's list are claimed. Only a number comes back: this is all the owner
+// may learn (rule 2). It is a query of its own, so the owner's list of gifts never touches claims.
+export async function claimedCount(db: D1Database, privateCode: string): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM claims
+       JOIN gifts ON gifts.id = claims.gift_id JOIN lists ON lists.id = gifts.list_id
+       WHERE lists.private_code = ?`,
+    )
+    .bind(privateCode)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}

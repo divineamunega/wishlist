@@ -31,6 +31,9 @@ const gifts = list ? await giftsForFriends(env.DB, list.shareCode) : [];
             {gifts.map((gift) => (
               <li>
                 <GiftDetails gift={gift} />
+                {/* Said in words, so it does not depend on colour. A claimed gift has no way to claim it. */}
+                <p>Status: {gift.claimed ? "claimed" : "available"}</p>
+                {!gift.claimed && <p><a href={`/share/${list.shareCode}/claim/${gift.id}`}>Claim {gift.name}</a></p>}
               </li>
             ))}
           </ol>
